@@ -33,6 +33,7 @@ Every device has a header with these controls:
 - 32 patterns: banks **A–D** × patterns **1–8**. While playing, a pattern change happens on the next bar.
 - **Resolution** from 1/2 to 1/128, including triplets.
 - **Dynamic** sets three velocity levels: Hard, Medium and Soft, each with its own velocity value. Shift-click enters Hard, Option-click enters Soft, and click-drag paints steps.
+- **Tie** makes long notes. Turn on Tie, click a step and drag to the right: those steps become one note. Click a long note to remove it. Holding Cmd while dragging does the same without the button. The note lasts for all tied steps; **Gate** shortens only the last one.
 - **Shuffle**, **Flam** (with flam time) and **Gate**.
 - The **Edit…** menu has copy, paste, clear, shift, randomize and alter. **Save .mid** and **Drag MIDI** export the current pattern.
 

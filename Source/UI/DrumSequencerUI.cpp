@@ -60,11 +60,37 @@ int StepGrid::hit (juce::Point<float> p, bool& onLed) const
     return juce::jlimit (0, kPageSize - 1, (int) (p.x / (getWidth() / (float) kPageSize)));
 }
 
+int StepGrid::headOf (int s) const
+{
+    for (int j = s; j >= 0; --j)
+    {
+        auto& st = step (j);
+        if (st.level.load() != Off) return j;
+        if (! st.tie.load()) return -1;
+    }
+    return -1;
+}
+
+void StepGrid::eraseNote (int head)
+{
+    step (head).level = (uint8_t) Off;
+    step (head).flam = false;
+    step (head).tie = false;
+    for (int j = head + 1; j < kMaxSteps && step (j).tie.load() && step (j).level.load() == Off; ++j)
+        step (j).tie = false;
+}
+
 void StepGrid::paint (juce::Graphics& g)
 {
-    auto& pat = seq.patterns[(size_t) seq.selectedPattern.load()];
+    auto& pat = pattern();
     const int length = pat.length.load();
     const int playing = seq.currentStep.load();
+    const float w = getWidth() / (float) kPageSize;
+
+    auto colourFor = [] (uint8_t lvl)
+    {
+        return lvl == Hard ? col::hard : lvl == Medium ? col::medium : lvl == Soft ? col::soft : col::stepOff;
+    };
 
     for (int i = 0; i < kPageSize; ++i)
     {
@@ -72,17 +98,35 @@ void StepGrid::paint (juce::Graphics& g)
         auto& st = pat.steps[(size_t) lane][(size_t) s];
         const auto lvl = st.level.load();
         const bool inRange = s < length;
-
         auto r = cellBounds (i);
-        juce::Colour c = col::stepOff;
-        if (lvl == Soft)   c = col::soft;
-        if (lvl == Medium) c = col::medium;
-        if (lvl == Hard)   c = col::hard;
-        if (lvl == Off && (i / 4) % 2 == 0) c = c.brighter (0.06f);
-        if (! inRange)     c = c.withMultipliedAlpha (0.3f);
 
-        g.setColour (c);
-        g.fillRoundedRectangle (r, 5.0f);
+        const int head = lvl == Off && st.tie.load() ? headOf (s) : -1;
+        if (head >= 0)
+        {
+            // Tied step: continues the note, drawn joined to the step on its left.
+            auto c = colourFor (pat.steps[(size_t) lane][(size_t) head].level.load()).darker (0.25f);
+            if (! inRange) c = c.withMultipliedAlpha (0.3f);
+            g.setColour (c);
+            auto joined = r.withLeft (i == 0 ? r.getX() : r.getX() - 8.0f).reduced (0.0f, r.getHeight() * 0.18f);
+            g.fillRoundedRectangle (joined, 4.0f);
+        }
+        else
+        {
+            juce::Colour c = colourFor (lvl);
+            if (lvl == Off && (i / 4) % 2 == 0) c = c.brighter (0.06f);
+            if (! inRange) c = c.withMultipliedAlpha (0.3f);
+            g.setColour (c);
+            g.fillRoundedRectangle (r, 5.0f);
+
+            // A note that continues: draw a bridge into the next cell.
+            if (lvl != Off && s + 1 < kMaxSteps && i + 1 < kPageSize
+                && pat.steps[(size_t) lane][(size_t) (s + 1)].tie.load()
+                && pat.steps[(size_t) lane][(size_t) (s + 1)].level.load() == Off)
+            {
+                g.setColour (c.darker (0.25f));
+                g.fillRect (r.withLeft (r.getRight() - 2.0f).withWidth (8.0f).reduced (0.0f, r.getHeight() * 0.18f));
+            }
+        }
 
         if (s == playing)
         {
@@ -95,21 +139,46 @@ void StepGrid::paint (juce::Graphics& g)
 
         g.setColour (inRange ? col::dim : col::dim.withAlpha (0.35f));
         g.setFont (juce::FontOptions (11.0f));
-        g.drawText (juce::String (s + 1), juce::Rectangle<float> (r.getX(), (float) getHeight() - 14.0f, r.getWidth(), 14.0f),
+        g.drawText (juce::String (s + 1), juce::Rectangle<float> (i * w, (float) getHeight() - 14.0f, w, 14.0f),
                     juce::Justification::centred);
     }
 }
 
 void StepGrid::apply (int cell)
 {
-    auto& st = stepAt (cell);
+    const int s = page * kPageSize + cell;
+    auto& st = step (s);
     switch (paintMode)
     {
-        case Paint::Set:     st.level = paintLevel; if (flamMode) st.flam = true; break;
-        case Paint::Erase:   st.level = (uint8_t) Off; st.flam = false; break;
+        case Paint::Set:
+            if (st.tie.load()) { const int h = headOf (s); if (h >= 0) eraseNote (h); }
+            st.tie = false;
+            st.level = paintLevel;
+            if (flamMode) st.flam = true;
+            break;
+        case Paint::Erase:
+        {
+            const int h = headOf (s);
+            if (h >= 0) eraseNote (h);
+            break;
+        }
         case Paint::FlamOn:  st.flam = true;  break;
         case Paint::FlamOff: st.flam = false; break;
-        case Paint::None:    break;
+        case Paint::Tie:
+        {
+            // Stretch the note from the anchor to this step (stops at the next note).
+            int end = tieAnchor;
+            for (int k = tieAnchor + 1; k <= s; ++k)
+            {
+                if (step (k).level.load() != Off) break;
+                end = k;
+            }
+            for (int k = tieAnchor + 1; k <= juce::jmax (end, tieEnd); ++k)
+                step (k).tie = k <= end;
+            tieEnd = end;
+            break;
+        }
+        case Paint::None: break;
     }
     repaint();
 }
@@ -118,17 +187,44 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
 {
     bool onLed = false;
     const int cell = hit (e.position, onLed);
-    auto& st = stepAt (cell);
+    const int s = page * kPageSize + cell;
+    auto& st = step (s);
+    lastCell = cell;
 
     if (onLed)
-        paintMode = st.flam.load() ? Paint::FlamOff : Paint::FlamOn;
-    else
     {
-        // Shift = hard, Alt/Option = soft, otherwise the selected dynamic.
-        paintLevel = e.mods.isShiftDown() ? (uint8_t) Hard : e.mods.isAltDown() ? (uint8_t) Soft : dynamic;
-        paintMode = (st.level.load() == paintLevel) ? Paint::Erase : Paint::Set;
+        paintMode = st.flam.load() ? Paint::FlamOff : Paint::FlamOn;
+        apply (cell);
+        return;
     }
-    lastCell = cell;
+
+    // Shift = hard, Alt/Option = soft, otherwise the selected dynamic.
+    paintLevel = e.mods.isShiftDown() ? (uint8_t) Hard : e.mods.isAltDown() ? (uint8_t) Soft : dynamic;
+    const int head = headOf (s);
+
+    if (tieMode || e.mods.isCommandDown())
+    {
+        if (head >= 0)
+        {
+            // Clicking an existing note in tie mode removes it.
+            eraseNote (head);
+            paintMode = Paint::None;
+            repaint();
+            return;
+        }
+        st.tie = false;
+        st.level = paintLevel;
+        st.flam = flamMode;
+        tieAnchor = tieEnd = s;
+        paintMode = Paint::Tie;
+        repaint();
+        return;
+    }
+
+    if (head >= 0 && (head != s || st.level.load() == paintLevel))
+        paintMode = Paint::Erase;           // clicking a long note or the same dynamic removes it
+    else
+        paintMode = Paint::Set;
     apply (cell);
 }
 
@@ -250,6 +346,13 @@ DrumSequencerBody::DrumSequencerBody (SuperPatternProcessor& p, DrumSequencer& d
     flamBtn.setColour (juce::TextButton::buttonOnColourId, col::flamLed);
     flamBtn.setTooltip ("When on, new steps are entered with flam. Click the dot above a step to toggle flam.");
     flamBtn.onClick = [this] { grid.flamMode = flamBtn.getToggleState(); };
+
+    tieBtn.setClickingTogglesState (true);
+    tieBtn.setColour (juce::TextButton::buttonOnColourId, col::warm);
+    tieBtn.setTooltip (juce::String ("Tie: click a step and drag to the right to make one long note. ")
+                       + "Click a long note to remove it. Shortcut: hold Cmd while dragging.");
+    tieBtn.onClick = [this] { grid.tieMode = tieBtn.getToggleState(); };
+    addAndMakeVisible (tieBtn);
     addAndMakeVisible (flamBtn);
     styleKnob (flamKnob, 1, 80, 1, " ms");
     flamKnob.onValueChange = [this] { seq.flamMs = (float) flamKnob.getValue(); };
@@ -479,6 +582,7 @@ void DrumSequencerBody::resized()
     int x = 250;
     stepsLbl.setBounds (x, top, 80, 16);
     stepsSlider.setBounds (x, top + 18, 80, 60);
+    tieBtn.setBounds (x, top + 82, 80, 24);
     x += 92;
     resLbl.setBounds (x, top, 90, 16);
     resolutionBox.setBounds (x, top + 20, 90, 26);

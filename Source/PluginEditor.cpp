@@ -330,8 +330,7 @@ void SuperPatternEditor::resized()
     statusLbl.setBounds (row1);
 
     // Row 2
-    auto row2 = juce::Rectangle<int> (0, 58, getWidth(), 28).reduced (12, 0);
-    row2.removeFromLeft (190);
+    auto row2 = juce::Rectangle<int> (0, 60, getWidth(), 28).reduced (12, 0);
     outLbl.setBounds (row2.removeFromLeft (62));
     outBox.setBounds (row2.removeFromLeft (190));
     row2.removeFromLeft (12);

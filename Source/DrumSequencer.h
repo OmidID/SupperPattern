@@ -28,6 +28,7 @@ struct Step
 {
     std::atomic<uint8_t> level { Off };
     std::atomic<bool>    flam  { false };
+    std::atomic<bool>    tie   { false };   // continues the note of the previous step (no new hit)
 };
 
 struct Pattern
@@ -42,6 +43,7 @@ struct PatternData
 {
     uint8_t level[kLanes][kMaxSteps] {};
     bool    flam [kLanes][kMaxSteps] {};
+    bool    tie  [kLanes][kMaxSteps] {};
     int     length = 16;
     int     resolution = kDefaultResolution;
     bool    shuffle = false;
@@ -86,6 +88,10 @@ public:
     juce::File writeMidiFile (int p, double bpm, const juce::File&) const;
 
     int velocityFor (uint8_t level) const;
+
+    /** Number of tied steps following a hit at step s (0 = normal short note). */
+    static int tiesAfter (const drum::Pattern&, int lane, int s, int length);
+    static int tiesAfter (const drum::PatternData&, int lane, int s, int length);
     static double stepTime (long long k, double stepLen, bool shuffle, float amount);
 
 private:

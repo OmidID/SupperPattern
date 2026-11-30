@@ -12,6 +12,7 @@ public:
     int lane = 0, page = 0;
     uint8_t dynamic = drum::Medium;
     bool flamMode = false;
+    bool tieMode = false;     // click + drag draws one long note (also Cmd/Ctrl + drag)
 
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
@@ -19,13 +20,18 @@ public:
 
 private:
     drum::Step& stepAt (int cell) const;
+    drum::Pattern& pattern() const { return seq.patterns[(size_t) seq.selectedPattern.load()]; }
+    drum::Step& step (int s) const { return pattern().steps[(size_t) lane][(size_t) s]; }
+    int  headOf (int s) const;     // first step of the note that covers s, or -1
+    void eraseNote (int head);     // removes a note and its tied steps
     juce::Rectangle<float> cellBounds (int i) const;
     juce::Rectangle<float> ledBounds (int i) const;
     int  hit (juce::Point<float> p, bool& onLed) const;
     void apply (int cell);
 
     DrumSequencer& seq;
-    enum class Paint { None, Set, Erase, FlamOn, FlamOff } paintMode = Paint::None;
+    enum class Paint { None, Set, Erase, FlamOn, FlamOff, Tie } paintMode = Paint::None;
+    int tieAnchor = -1, tieEnd = -1;
     uint8_t paintLevel = drum::Medium;
     int lastCell = -1;
 };
@@ -75,6 +81,7 @@ private:
     juce::TextButton pageBtns[4];
     juce::TextButton dynBtns[3];
     juce::TextButton flamBtn { "Flam" };
+    juce::TextButton tieBtn { "Tie" };
     juce::Slider flamKnob, shuffleKnob, gateKnob;
     juce::Slider velSoft, velMed, velHard;
     juce::Label flamLbl, shuffleLbl, gateLbl, stepsLbl, resLbl, editLbl, dynLbl, velLbl, patLbl;
