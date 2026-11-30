@@ -38,6 +38,15 @@ private:
     juce::TextButton collapseAllBtn { "Collapse all" }, expandAllBtn { "Expand all" };
     juce::TextButton settingsBtn;
     void showSettingsMenu();
+
+    // Project
+    juce::TextButton projectBtn;
+    juce::Label projectLbl;
+    std::unique_ptr<juce::FileChooser> projectChooser;
+    void showProjectMenu();
+    void openProject (const juce::File&);
+    void saveProjectAs();
+    void saveProject();
     juce::Slider bpmSlider;
     juce::ComboBox outBox, syncBox;
     juce::TextButton refreshBtn;

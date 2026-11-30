@@ -37,6 +37,16 @@ public:
     void setStateInformation (const void*, int) override;
 
     //==========================================================================
+    // Project files (*.superpattern). The host also stores everything with its own project.
+    static constexpr const char* projectExtension = ".superpattern";
+    bool saveProject (const juce::File&);
+    bool loadProject (const juce::File&);
+    void newProject();
+    juce::File getProjectFile() const;
+    juce::StringArray getRecentProjects() const;          // newest first, max 20
+    void forgetRecentProject (const juce::File&);
+
+    //==========================================================================
     // Rack (message thread)
     sp::Device* addDevice (const juce::String& typeId);   // nullptr when the rack is full
     void removeDevice (sp::Device*);
@@ -73,6 +83,13 @@ public:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
 
 private:
+    std::unique_ptr<juce::XmlElement> createStateXml (bool forProjectFile) const;
+    void loadStateXml (const juce::XmlElement&, bool fromProjectFile);
+    void addRecentProject (const juce::File&);
+
+    mutable juce::CriticalSection projectLock;
+    juce::File projectFile;
+
     void timerCallback() override;   // frees removed devices
     void sendNowToOutputs (const juce::MidiMessage&);
 

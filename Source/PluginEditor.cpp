@@ -32,6 +32,16 @@ SuperPatternEditor::SuperPatternEditor (SuperPatternProcessor& p)
 {
     setLookAndFeel (&lnf);
 
+    // ---- Project --------------------------------------------------------------------
+    projectBtn.setButtonText (utf8 ("PROJECT  \xe2\x96\xbe"));
+    projectBtn.setTooltip ("New, open, save, recent projects");
+    projectBtn.onClick = [this] { showProjectMenu(); };
+    addAndMakeVisible (projectBtn);
+    projectLbl.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+    projectLbl.setColour (juce::Label::textColourId, col::text);
+    projectLbl.setMinimumHorizontalScale (0.7f);
+    addAndMakeVisible (projectLbl);
+
     // ---- Toolbar row 1 -----------------------------------------------------------
     addBtn.setButtonText (utf8 ("+  ADD DEVICE  \xe2\x96\xbe"));
     addBtn.setColour (juce::TextButton::buttonColourId, col::accent);
@@ -120,10 +130,11 @@ SuperPatternEditor::SuperPatternEditor (SuperPatternProcessor& p)
     populateSyncBox();
 
     setResizable (true, true);
-    setResizeLimits (1100, 420, 2400, 2000);
-    setSize (1100, 820);
+    setResizeLimits (1240, 420, 2600, 2000);
+    setSize (1240, 820);
 
     syncRack();
+    refreshToolbar();
     startTimerHz (30);
 }
 
@@ -144,6 +155,95 @@ void SuperPatternEditor::showAddMenu()
         m.addItem (t.displayName, [this, id] { addDevice (id); });
     }
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addBtn));
+}
+
+void SuperPatternEditor::showProjectMenu()
+{
+    juce::PopupMenu m;
+    m.addItem ("New project", [this]
+    {
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "New project",
+            "Remove all devices and start an empty project?", "New", "Cancel", this,
+            juce::ModalCallbackFunction::create ([this] (int r) { if (r == 1) { proc.newProject(); syncRack(); } }));
+    });
+    m.addItem (utf8 ("Open\xe2\x80\xa6"), [this]
+    {
+        projectChooser = std::make_unique<juce::FileChooser> ("Open SuperPattern project",
+            proc.getProjectFile().existsAsFile() ? proc.getProjectFile().getParentDirectory()
+                                                 : juce::File::getSpecialLocation (juce::File::userMusicDirectory),
+            juce::String ("*") + SuperPatternProcessor::projectExtension);
+        projectChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                     [this] (const juce::FileChooser& fc)
+                                     {
+                                         if (fc.getResult() != juce::File())
+                                             openProject (fc.getResult());
+                                     });
+    });
+    m.addItem ("Save", [this] { saveProject(); });
+    m.addItem (utf8 ("Save as\xe2\x80\xa6"), [this] { saveProjectAs(); });
+
+    const auto recent = proc.getRecentProjects();
+    m.addSectionHeader ("Recent projects");
+    if (recent.isEmpty())
+        m.addItem ("(none yet)", false, false, [] {});
+    for (int i = 0; i < recent.size(); ++i)
+    {
+        const juce::File f (recent[i]);
+        const bool exists = f.existsAsFile();
+        m.addItem (juce::String (i + 1) + ".  " + f.getFileNameWithoutExtension()
+                     + utf8 ("   \xe2\x80\x94  ") + f.getParentDirectory().getFileName() + (exists ? "" : "  (missing)"),
+                   true, f == proc.getProjectFile(), [this, f] { openProject (f); });
+    }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (projectBtn));
+}
+
+void SuperPatternEditor::openProject (const juce::File& f)
+{
+    if (! f.existsAsFile())
+    {
+        proc.forgetRecentProject (f);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Project not found",
+                                                f.getFullPathName() + "\n\nIt was removed from the recent list.");
+        return;
+    }
+    if (! proc.loadProject (f))
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not open project",
+                                                f.getFullPathName() + "\n\nThis is not a SuperPattern project.");
+    syncRack();
+}
+
+void SuperPatternEditor::saveProject()
+{
+    const auto f = proc.getProjectFile();
+    if (f == juce::File())
+    {
+        saveProjectAs();
+        return;
+    }
+    if (! proc.saveProject (f))
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not save", f.getFullPathName());
+}
+
+void SuperPatternEditor::saveProjectAs()
+{
+    auto start = proc.getProjectFile();
+    if (start == juce::File())
+        start = juce::File::getSpecialLocation (juce::File::userMusicDirectory)
+                    .getChildFile (juce::String ("My Patterns") + SuperPatternProcessor::projectExtension);
+
+    projectChooser = std::make_unique<juce::FileChooser> ("Save SuperPattern project", start,
+                                                          juce::String ("*") + SuperPatternProcessor::projectExtension);
+    projectChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                   | juce::FileBrowserComponent::warnAboutOverwriting,
+                                 [this] (const juce::FileChooser& fc)
+                                 {
+                                     auto f = fc.getResult();
+                                     if (f == juce::File()) return;
+                                     f = f.withFileExtension (SuperPatternProcessor::projectExtension);
+                                     if (! proc.saveProject (f))
+                                         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+                                                                                 "Could not save", f.getFullPathName());
+                                 });
 }
 
 void SuperPatternEditor::showSettingsMenu()
@@ -283,6 +383,10 @@ void SuperPatternEditor::refreshToolbar()
     s << "   " << juce::String (proc.currentBpm.load(), 1) << " BPM   "
       << running << " / " << (int) deviceComps.size() << " playing";
     statusLbl.setText (s, juce::dontSendNotification);
+
+    const auto f = proc.getProjectFile();
+    projectLbl.setText (f == juce::File() ? "Untitled project" : f.getFileNameWithoutExtension(), juce::dontSendNotification);
+    projectLbl.setTooltip (f.getFullPathName());
 }
 
 void SuperPatternEditor::timerCallback()
@@ -314,9 +418,13 @@ void SuperPatternEditor::paint (juce::Graphics& g)
 
 void SuperPatternEditor::resized()
 {
-    // Row 1
+    // Row 1: logo | project | add | play / stop | sync + bpm
     auto row1 = juce::Rectangle<int> (0, 10, getWidth(), 40).reduced (12, 0);
-    row1.removeFromLeft (190);
+    row1.removeFromLeft (180);
+    projectBtn.setBounds (row1.removeFromLeft (120));
+    row1.removeFromLeft (6);
+    projectLbl.setBounds (row1.removeFromLeft (190));
+    row1.removeFromLeft (10);
     addBtn.setBounds (row1.removeFromLeft (160));
     row1.removeFromLeft (16);
     playBtn.setBounds (row1.removeFromLeft (120));
@@ -325,26 +433,26 @@ void SuperPatternEditor::resized()
     row1.removeFromLeft (16);
     syncBtn.setBounds (row1.removeFromLeft (80));
     row1.removeFromLeft (6);
-    bpmSlider.setBounds (row1.removeFromLeft (150).reduced (0, 4));
-    row1.removeFromLeft (10);
-    statusLbl.setBounds (row1);
+    bpmSlider.setBounds (row1.removeFromLeft (juce::jmin (180, row1.getWidth())).reduced (0, 4));
 
-    // Row 2
+    // Row 2: routing | status | collapse / expand / settings
     auto row2 = juce::Rectangle<int> (0, 60, getWidth(), 28).reduced (12, 0);
     outLbl.setBounds (row2.removeFromLeft (62));
-    outBox.setBounds (row2.removeFromLeft (190));
+    outBox.setBounds (row2.removeFromLeft (180));
     row2.removeFromLeft (12);
     syncLbl.setBounds (row2.removeFromLeft (56));
-    syncBox.setBounds (row2.removeFromLeft (190));
+    syncBox.setBounds (row2.removeFromLeft (180));
     row2.removeFromLeft (6);
     refreshBtn.setBounds (row2.removeFromLeft (30));
     row2.removeFromLeft (12);
-    hostBtn.setBounds (row2.removeFromLeft (90));
+    hostBtn.setBounds (row2.removeFromLeft (86));
     settingsBtn.setBounds (row2.removeFromRight (100));
     row2.removeFromRight (12);
     expandAllBtn.setBounds (row2.removeFromRight (96));
     row2.removeFromRight (6);
     collapseAllBtn.setBounds (row2.removeFromRight (100));
+    row2.removeFromRight (12);
+    statusLbl.setBounds (row2);
 
     viewport.setBounds (getLocalBounds().withTrimmedTop (toolbarHeight));
     layoutRack();

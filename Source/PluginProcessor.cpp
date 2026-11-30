@@ -435,56 +435,179 @@ void SuperPatternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
 //==============================================================================
 // State
-void SuperPatternProcessor::getStateInformation (juce::MemoryBlock& dest)
+namespace
 {
-    juce::XmlElement root ("SuperPattern");
-    root.setAttribute ("version", 2);
-    root.setAttribute ("sync", syncEnabled.load());
-    root.setAttribute ("bpm", (double) internalBpm.load());
-    root.setAttribute ("virtualOut", virtualOutEnabled.load());
-    root.setAttribute ("hostOut", hostOutEnabled.load());
-    root.setAttribute ("outDevice", getOutputDeviceName());
-    root.setAttribute ("clockIn", getClockInputName());
-    root.setAttribute ("previewOnSelect", previewOnSelect.load());
-    root.setAttribute ("previewOnNoteChange", previewOnNoteChange.load());
+    // App-wide settings shared by every SuperPattern instance (recent projects).
+    struct AppSettings
+    {
+        AppSettings()
+        {
+            juce::PropertiesFile::Options o;
+            o.applicationName     = "SuperPattern";
+            o.filenameSuffix      = ".settings";
+            o.folderName          = "SuperPattern";
+            o.osxLibrarySubFolder = "Application Support";
+            props.setStorageParameters (o);
+        }
+        juce::PropertiesFile& get() { return *props.getUserSettings(); }
+        juce::ApplicationProperties props;
+        juce::CriticalSection lock;
+    };
+
+    constexpr int maxRecent = 20;
+}
+
+std::unique_ptr<juce::XmlElement> SuperPatternProcessor::createStateXml (bool forProjectFile) const
+{
+    auto root = std::make_unique<juce::XmlElement> ("SuperPattern");
+    root->setAttribute ("version", 2);
+    root->setAttribute ("sync", syncEnabled.load());
+    root->setAttribute ("bpm", (double) internalBpm.load());
+    root->setAttribute ("previewOnSelect", previewOnSelect.load());
+    root->setAttribute ("previewOnNoteChange", previewOnNoteChange.load());
+
+    if (! forProjectFile)
+    {
+        // Routing belongs to this computer / host session, not to the project file.
+        root->setAttribute ("virtualOut", virtualOutEnabled.load());
+        root->setAttribute ("hostOut", hostOutEnabled.load());
+        root->setAttribute ("outDevice", getOutputDeviceName());
+        root->setAttribute ("clockIn", getClockInputName());
+        root->setAttribute ("projectFile", getProjectFile().getFullPathName());
+    }
 
     const juce::ScopedLock sl (rackLock);
     for (auto* d : order)
-        d->saveState (*root.createNewChildElement ("Device"));
+        d->saveState (*root->createNewChildElement ("Device"));
+    return root;
+}
 
-    copyXmlToBinary (root, dest);
+void SuperPatternProcessor::loadStateXml (const juce::XmlElement& xml, bool fromProjectFile)
+{
+    syncEnabled         = xml.getBoolAttribute ("sync", true);
+    internalBpm         = (float) xml.getDoubleAttribute ("bpm", 120.0);
+    previewOnSelect     = xml.getBoolAttribute ("previewOnSelect", true);
+    previewOnNoteChange = xml.getBoolAttribute ("previewOnNoteChange", true);
+
+    if (! fromProjectFile)
+    {
+        virtualOutEnabled = xml.getBoolAttribute ("virtualOut", false);
+        hostOutEnabled    = xml.getBoolAttribute ("hostOut", false);
+        setOutputDevice (xml.getStringAttribute ("outDevice"));
+        if (xml.hasAttribute ("clockIn"))
+            setClockInput (xml.getStringAttribute ("clockIn"));
+
+        const auto path = xml.getStringAttribute ("projectFile");
+        const juce::ScopedLock sl (projectLock);
+        projectFile = juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
+    }
+
+    for (auto* d : getDevices())
+        removeDevice (d);
+
+    if (xml.getIntAttribute ("version", 1) < 2)
+    {
+        // Version 1: one drum sequencer stored on the root element.
+        if (auto* d = addDevice ("drum-pattern"))
+            d->loadState (xml);
+        return;
+    }
+
+    for (auto* e : xml.getChildWithTagNameIterator ("Device"))
+        if (auto* d = addDevice (e->getStringAttribute ("type")))
+            d->loadState (*e);
+}
+
+void SuperPatternProcessor::getStateInformation (juce::MemoryBlock& dest)
+{
+    copyXmlToBinary (*createStateXml (false), dest);
 }
 
 void SuperPatternProcessor::setStateInformation (const void* data, int size)
 {
     auto xml = getXmlFromBinary (data, size);
+    if (xml != nullptr && xml->hasTagName ("SuperPattern"))
+        loadStateXml (*xml, false);
+}
+
+//==============================================================================
+// Project files
+juce::File SuperPatternProcessor::getProjectFile() const
+{
+    const juce::ScopedLock sl (projectLock);
+    return projectFile;
+}
+
+bool SuperPatternProcessor::saveProject (const juce::File& file)
+{
+    auto xml = createStateXml (true);
+    if (! xml->writeTo (file))
+        return false;
+
+    {
+        const juce::ScopedLock sl (projectLock);
+        projectFile = file;
+    }
+    addRecentProject (file);
+    return true;
+}
+
+bool SuperPatternProcessor::loadProject (const juce::File& file)
+{
+    auto xml = juce::XmlDocument::parse (file);
     if (xml == nullptr || ! xml->hasTagName ("SuperPattern"))
-        return;
+        return false;
 
-    syncEnabled       = xml->getBoolAttribute ("sync", true);
-    internalBpm       = (float) xml->getDoubleAttribute ("bpm", 120.0);
-    virtualOutEnabled = xml->getBoolAttribute ("virtualOut", false);
-    hostOutEnabled    = xml->getBoolAttribute ("hostOut", false);
-    setOutputDevice (xml->getStringAttribute ("outDevice"));
-    previewOnSelect     = xml->getBoolAttribute ("previewOnSelect", true);
-    previewOnNoteChange = xml->getBoolAttribute ("previewOnNoteChange", true);
-    if (xml->hasAttribute ("clockIn"))
-        setClockInput (xml->getStringAttribute ("clockIn"));
+    stopAll();
+    loadStateXml (*xml, true);
+    {
+        const juce::ScopedLock sl (projectLock);
+        projectFile = file;
+    }
+    addRecentProject (file);
+    return true;
+}
 
+void SuperPatternProcessor::newProject()
+{
+    stopAll();
     for (auto* d : getDevices())
         removeDevice (d);
+    const juce::ScopedLock sl (projectLock);
+    projectFile = juce::File();
+}
 
-    if (xml->getIntAttribute ("version", 1) < 2)
-    {
-        // Version 1: one drum sequencer stored on the root element.
-        if (auto* d = addDevice ("drum-pattern"))
-            d->loadState (*xml);
-        return;
-    }
+juce::StringArray SuperPatternProcessor::getRecentProjects() const
+{
+    juce::SharedResourcePointer<AppSettings> settings;
+    const juce::ScopedLock sl (settings->lock);
+    juce::StringArray list;
+    list.addTokens (settings->get().getValue ("recentProjects"), "\n", {});
+    list.removeEmptyStrings();
+    return list;
+}
 
-    for (auto* e : xml->getChildWithTagNameIterator ("Device"))
-        if (auto* d = addDevice (e->getStringAttribute ("type")))
-            d->loadState (*e);
+void SuperPatternProcessor::addRecentProject (const juce::File& file)
+{
+    juce::SharedResourcePointer<AppSettings> settings;
+    auto list = getRecentProjects();
+    const juce::ScopedLock sl (settings->lock);
+    list.removeString (file.getFullPathName());
+    list.insert (0, file.getFullPathName());
+    while (list.size() > maxRecent)
+        list.remove (list.size() - 1);
+    settings->get().setValue ("recentProjects", list.joinIntoString ("\n"));
+    settings->get().saveIfNeeded();
+}
+
+void SuperPatternProcessor::forgetRecentProject (const juce::File& file)
+{
+    juce::SharedResourcePointer<AppSettings> settings;
+    auto list = getRecentProjects();
+    const juce::ScopedLock sl (settings->lock);
+    list.removeString (file.getFullPathName());
+    settings->get().setValue ("recentProjects", list.joinIntoString ("\n"));
+    settings->get().saveIfNeeded();
 }
 
 juce::AudioProcessorEditor* SuperPatternProcessor::createEditor()

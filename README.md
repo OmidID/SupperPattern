@@ -19,6 +19,9 @@ Every device has a header with these controls:
 
 ### Toolbar
 
+- **PROJECT ▾**: New, Open…, Save, Save as…, and a list of the **20 most recent projects**. Projects are `.superpattern` files and hold the rack, the patterns, the BPM and the preview settings. The current project name appears next to the button.
+  The host also saves the whole rack with its own project, so reopening an MPC project brings back its rack without opening any file. The link to the `.superpattern` file is saved too.
+
 - **PLAY ALL / STOP ALL** start or stop every device together. STOP ALL also stops devices that were started with RUN.
 - **SYNC**, when on, follows MIDI clock (SYNC IN) or the host. When off, the plugin uses its own **BPM** and the PLAY / STOP buttons.
 - **MIDI OUT**, **SYNC IN** and **To host** set the routing (see below).
