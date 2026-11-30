@@ -4,6 +4,33 @@ namespace sp::ui
 {
 using namespace drum;
 
+// Parses "A4", "C#3", "Db2", "C-1", "60" or "C1 (36)". Octaves match the display (middle C = C3).
+static int parseNote (const juce::String& text, int fallback)
+{
+    auto t = text.trim();
+    if (t.containsChar ('('))                       // "C1 (36)" -> use the number
+        return juce::jlimit (0, 127, t.fromFirstOccurrenceOf ("(", false, false).getIntValue());
+    if (t.isEmpty()) return fallback;
+    if (t.containsOnly ("0123456789"))
+        return juce::jlimit (0, 127, t.getIntValue());
+
+    static const int base[] = { 9, 11, 0, 2, 4, 5, 7 };   // A B C D E F G
+    const auto letter = juce::CharacterFunctions::toUpperCase (t[0]);
+    if (letter < 'A' || letter > 'G') return fallback;
+    int pc = base[letter - 'A'];
+    int i = 1;
+    for (; i < t.length(); ++i)
+    {
+        if (t[i] == '#' || t[i] == 's' || t[i] == 'S') ++pc;
+        else if (t[i] == 'b') --pc;
+        else break;
+    }
+    const auto octaveText = t.substring (i).trim();
+    if (octaveText.isEmpty() || ! octaveText.containsOnly ("-0123456789")) return fallback;
+    const int octave = octaveText.getIntValue();
+    return juce::jlimit (0, 127, (octave + 2) * 12 + pc);
+}
+
 static PatternData clipboard;      // shared by all drum sequencers
 static bool clipboardValid = false;
 
@@ -254,7 +281,12 @@ DrumSequencerBody::DrumSequencerBody (SuperPatternProcessor& p, DrumSequencer& d
     addAndMakeVisible (selectLbl);
     for (int i = 0; i < kLanes; ++i)
     {
-        laneBtns[i].onClick = [this, i] { selectLane (i); };
+        laneBtns[i].onClick = [this, i]
+        {
+            selectLane (i);
+            if (proc.previewOnSelect.load())
+                proc.previewNote (seq.channel.load(), seq.notes[(size_t) i].load());
+        };
         addAndMakeVisible (laneBtns[i]);
     }
     noteSlider.setSliderStyle (juce::Slider::IncDecButtons);
@@ -264,11 +296,17 @@ DrumSequencerBody::DrumSequencerBody (SuperPatternProcessor& p, DrumSequencer& d
     {
         return juce::MidiMessage::getMidiNoteName ((int) v, true, true, 3) + " (" + juce::String ((int) v) + ")";
     };
-    noteSlider.valueFromTextFunction = [] (const juce::String& t) { return (double) t.getIntValue(); };
+    noteSlider.valueFromTextFunction = [this] (const juce::String& t)
+    {
+        return (double) parseNote (t, (int) noteSlider.getValue());
+    };
     noteSlider.onValueChange = [this]
     {
-        seq.notes[(size_t) grid.lane] = (int) noteSlider.getValue();
+        const int n = (int) noteSlider.getValue();
+        seq.notes[(size_t) grid.lane] = n;
         refresh (blinkState);
+        if (proc.previewOnNoteChange.load())
+            proc.previewNote (seq.channel.load(), n);
     };
     addAndMakeVisible (noteSlider);
     styleLabel (noteLbl, "NOTE");        addAndMakeVisible (noteLbl);

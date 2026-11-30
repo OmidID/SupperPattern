@@ -29,6 +29,7 @@ SuperPatternProcessor::SuperPatternProcessor()
 SuperPatternProcessor::~SuperPatternProcessor()
 {
     stopTimer();
+    aliveToken.reset();
     for (int ch = 1; ch <= 16; ++ch)
         sendNowToOutputs (juce::MidiMessage::allNotesOff (ch));
     if (virtualOut != nullptr)
@@ -132,6 +133,28 @@ void SuperPatternProcessor::timerCallback()
     {
         return blockCounter.load() >= dead.block + 2 || now - dead.timeMs > 2000.0;
     }), graveyard.end());
+}
+
+void SuperPatternProcessor::previewNote (int channel, int note, int velocity)
+{
+    channel  = juce::jlimit (1, 16, channel);
+    note     = juce::jlimit (0, 127, note);
+    velocity = juce::jlimit (1, 127, velocity);
+
+    auto send = [this] (const juce::MidiMessage& m)
+    {
+        sendNowToOutputs (m);
+        if (hostOutEnabled.load())
+            previewFifo.write (1).forEach ([&] (int i) { previewBuffer[(size_t) i] = m; });
+    };
+
+    send (juce::MidiMessage::noteOn (channel, note, (juce::uint8) velocity));
+    std::weak_ptr<int> alive = aliveToken;
+    juce::Timer::callAfterDelay (300, [alive, channel, note, send]
+    {
+        if (! alive.expired())
+            send (juce::MidiMessage::noteOff (channel, note));
+    });
 }
 
 void SuperPatternProcessor::stopAll()
@@ -404,7 +427,10 @@ void SuperPatternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
 
     if (hostOutEnabled.load())
+    {
         midi.addEvents (seqOut, 0, numSamples, 0);
+        previewFifo.read (previewFifo.getNumReady()).forEach ([&] (int i) { midi.addEvent (previewBuffer[(size_t) i], 0); });
+    }
 }
 
 //==============================================================================
@@ -419,6 +445,8 @@ void SuperPatternProcessor::getStateInformation (juce::MemoryBlock& dest)
     root.setAttribute ("hostOut", hostOutEnabled.load());
     root.setAttribute ("outDevice", getOutputDeviceName());
     root.setAttribute ("clockIn", getClockInputName());
+    root.setAttribute ("previewOnSelect", previewOnSelect.load());
+    root.setAttribute ("previewOnNoteChange", previewOnNoteChange.load());
 
     const juce::ScopedLock sl (rackLock);
     for (auto* d : order)
@@ -438,6 +466,8 @@ void SuperPatternProcessor::setStateInformation (const void* data, int size)
     virtualOutEnabled = xml->getBoolAttribute ("virtualOut", false);
     hostOutEnabled    = xml->getBoolAttribute ("hostOut", false);
     setOutputDevice (xml->getStringAttribute ("outDevice"));
+    previewOnSelect     = xml->getBoolAttribute ("previewOnSelect", true);
+    previewOnNoteChange = xml->getBoolAttribute ("previewOnNoteChange", true);
     if (xml->hasAttribute ("clockIn"))
         setClockInput (xml->getStringAttribute ("clockIn"));
 

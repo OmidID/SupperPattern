@@ -101,6 +101,9 @@ SuperPatternEditor::SuperPatternEditor (SuperPatternProcessor& p)
 
     collapseAllBtn.onClick = [this] { for (auto& c : deviceComps) c->setCollapsed (true); };
     expandAllBtn.onClick   = [this] { for (auto& c : deviceComps) c->setCollapsed (false); };
+    settingsBtn.setButtonText (utf8 ("\xe2\x9a\x99  Settings"));
+    settingsBtn.onClick = [this] { showSettingsMenu(); };
+    addAndMakeVisible (settingsBtn);
     addAndMakeVisible (collapseAllBtn);
     addAndMakeVisible (expandAllBtn);
 
@@ -141,6 +144,17 @@ void SuperPatternEditor::showAddMenu()
         m.addItem (t.displayName, [this, id] { addDevice (id); });
     }
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (addBtn));
+}
+
+void SuperPatternEditor::showSettingsMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader ("Note preview");
+    m.addItem ("Play note when a Select button is clicked", true, proc.previewOnSelect.load(),
+               [this] { proc.previewOnSelect = ! proc.previewOnSelect.load(); });
+    m.addItem ("Play note when the Note value changes", true, proc.previewOnNoteChange.load(),
+               [this] { proc.previewOnNoteChange = ! proc.previewOnNoteChange.load(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (settingsBtn));
 }
 
 void SuperPatternEditor::addDevice (const juce::String& typeId)
@@ -327,6 +341,8 @@ void SuperPatternEditor::resized()
     refreshBtn.setBounds (row2.removeFromLeft (30));
     row2.removeFromLeft (12);
     hostBtn.setBounds (row2.removeFromLeft (90));
+    settingsBtn.setBounds (row2.removeFromRight (100));
+    row2.removeFromRight (12);
     expandAllBtn.setBounds (row2.removeFromRight (96));
     row2.removeFromRight (6);
     collapseAllBtn.setBounds (row2.removeFromRight (100));

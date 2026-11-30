@@ -55,6 +55,11 @@ public:
     std::atomic<bool>   hostDriven  { false };
     void stopAll();
 
+    // Note preview (audition a note right away, also while stopped)
+    std::atomic<bool> previewOnSelect     { true };
+    std::atomic<bool> previewOnNoteChange { true };
+    void previewNote (int channel, int note, int velocity = 100);
+
     // Outputs / clock
     std::atomic<bool> virtualOutEnabled { false };
     std::atomic<bool> hostOutEnabled    { false };
@@ -70,6 +75,11 @@ public:
 private:
     void timerCallback() override;   // frees removed devices
     void sendNowToOutputs (const juce::MidiMessage&);
+
+    // Preview notes for the host's MIDI out (filled on the message thread, read in processBlock)
+    std::shared_ptr<int> aliveToken = std::make_shared<int> (0);   // guards delayed note-offs
+    juce::AbstractFifo previewFifo { 64 };
+    std::array<juce::MidiMessage, 64> previewBuffer;
 
     // Devices: the audio thread only reads `slots`.
     std::array<std::atomic<sp::Device*>, kMaxDevices> slots {};

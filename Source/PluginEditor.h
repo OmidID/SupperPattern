@@ -36,6 +36,8 @@ private:
     // Toolbar
     juce::TextButton addBtn, playBtn, stopBtn, syncBtn { "SYNC" };
     juce::TextButton collapseAllBtn { "Collapse all" }, expandAllBtn { "Expand all" };
+    juce::TextButton settingsBtn;
+    void showSettingsMenu();
     juce::Slider bpmSlider;
     juce::ComboBox outBox, syncBox;
     juce::TextButton refreshBtn;

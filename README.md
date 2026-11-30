@@ -23,10 +23,12 @@ Every device has a header with these controls:
 - **SYNC**, when on, follows MIDI clock (SYNC IN) or the host. When off, the plugin uses its own **BPM** and the PLAY / STOP buttons.
 - **MIDI OUT**, **SYNC IN** and **To host** set the routing (see below).
 - **Collapse all** and **Expand all** fold or unfold every device.
+- **⚙ Settings** turns note preview on or off. There are two previews: one plays the note when you click a Select button, the other when the Note value changes.
 
 ## Drum Pattern Sequencer (device)
 
 - 10 lanes (**Select**). Each lane has its own note. The device has one MIDI channel.
+  You can type a note name such as `A4`, `C#3` or `Bb2` (middle C = C3) or a number into **Note**.
 - 1–64 steps per pattern, edited in pages of 16 (**Edit Steps**).
 - 32 patterns: banks **A–D** × patterns **1–8**. While playing, a pattern change happens on the next bar.
 - **Resolution** from 1/2 to 1/128, including triplets.
