@@ -40,7 +40,13 @@ juce_add_plugin(SuperPattern
 
 target_sources(SuperPattern PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/DeviceRegistry.cpp
+    Source/DrumSequencer.cpp
+    Source/UI/Theme.cpp
+    Source/UI/DeviceComponent.cpp
+    Source/UI/DeviceUIRegistry.cpp
+    Source/UI/DrumSequencerUI.cpp)
 
 target_compile_definitions(SuperPattern PUBLIC
     JUCE_WEB_BROWSER=0
@@ -50,5 +56,8 @@ target_compile_definitions(SuperPattern PUBLIC
 target_link_libraries(SuperPattern
     PRIVATE juce::juce_audio_utils juce::juce_audio_devices
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+
+
+
 
 

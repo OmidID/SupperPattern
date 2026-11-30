@@ -1,0 +1,489 @@
+#include "DrumSequencerUI.h"
+
+namespace sp::ui
+{
+using namespace drum;
+
+static PatternData clipboard;      // shared by all drum sequencers
+static bool clipboardValid = false;
+
+//==============================================================================
+// StepGrid
+drum::Step& StepGrid::stepAt (int cell) const
+{
+    return seq.patterns[(size_t) seq.selectedPattern.load()].steps[(size_t) lane][(size_t) (page * kPageSize + cell)];
+}
+
+juce::Rectangle<float> StepGrid::cellBounds (int i) const
+{
+    const float w = getWidth() / (float) kPageSize;
+    const float ledH = 14.0f, numH = 14.0f;
+    return { i * w + 3.0f, ledH + 2.0f, w - 6.0f, getHeight() - ledH - numH - 4.0f };
+}
+
+juce::Rectangle<float> StepGrid::ledBounds (int i) const
+{
+    const float w = getWidth() / (float) kPageSize;
+    return juce::Rectangle<float> (10.0f, 6.0f).withCentre ({ i * w + w * 0.5f, 7.0f });
+}
+
+int StepGrid::hit (juce::Point<float> p, bool& onLed) const
+{
+    onLed = p.y < 15.0f;
+    return juce::jlimit (0, kPageSize - 1, (int) (p.x / (getWidth() / (float) kPageSize)));
+}
+
+void StepGrid::paint (juce::Graphics& g)
+{
+    auto& pat = seq.patterns[(size_t) seq.selectedPattern.load()];
+    const int length = pat.length.load();
+    const int playing = seq.currentStep.load();
+
+    for (int i = 0; i < kPageSize; ++i)
+    {
+        const int s = page * kPageSize + i;
+        auto& st = pat.steps[(size_t) lane][(size_t) s];
+        const auto lvl = st.level.load();
+        const bool inRange = s < length;
+
+        auto r = cellBounds (i);
+        juce::Colour c = col::stepOff;
+        if (lvl == Soft)   c = col::soft;
+        if (lvl == Medium) c = col::medium;
+        if (lvl == Hard)   c = col::hard;
+        if (lvl == Off && (i / 4) % 2 == 0) c = c.brighter (0.06f);
+        if (! inRange)     c = c.withMultipliedAlpha (0.3f);
+
+        g.setColour (c);
+        g.fillRoundedRectangle (r, 5.0f);
+
+        if (s == playing)
+        {
+            g.setColour (juce::Colours::white.withAlpha (0.9f));
+            g.drawRoundedRectangle (r.reduced (1.0f), 5.0f, 2.5f);
+        }
+
+        g.setColour (st.flam.load() ? col::flamLed : col::stepOff);
+        g.fillEllipse (ledBounds (i));
+
+        g.setColour (inRange ? col::dim : col::dim.withAlpha (0.35f));
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawText (juce::String (s + 1), juce::Rectangle<float> (r.getX(), (float) getHeight() - 14.0f, r.getWidth(), 14.0f),
+                    juce::Justification::centred);
+    }
+}
+
+void StepGrid::apply (int cell)
+{
+    auto& st = stepAt (cell);
+    switch (paintMode)
+    {
+        case Paint::Set:     st.level = paintLevel; if (flamMode) st.flam = true; break;
+        case Paint::Erase:   st.level = (uint8_t) Off; st.flam = false; break;
+        case Paint::FlamOn:  st.flam = true;  break;
+        case Paint::FlamOff: st.flam = false; break;
+        case Paint::None:    break;
+    }
+    repaint();
+}
+
+void StepGrid::mouseDown (const juce::MouseEvent& e)
+{
+    bool onLed = false;
+    const int cell = hit (e.position, onLed);
+    auto& st = stepAt (cell);
+
+    if (onLed)
+        paintMode = st.flam.load() ? Paint::FlamOff : Paint::FlamOn;
+    else
+    {
+        // Shift = hard, Alt/Option = soft, otherwise the selected dynamic.
+        paintLevel = e.mods.isShiftDown() ? (uint8_t) Hard : e.mods.isAltDown() ? (uint8_t) Soft : dynamic;
+        paintMode = (st.level.load() == paintLevel) ? Paint::Erase : Paint::Set;
+    }
+    lastCell = cell;
+    apply (cell);
+}
+
+void StepGrid::mouseDrag (const juce::MouseEvent& e)
+{
+    bool onLed = false;
+    const int cell = hit (e.position, onLed);
+    if (cell != lastCell)
+    {
+        lastCell = cell;
+        apply (cell);
+    }
+}
+
+//==============================================================================
+// MidiDragArea
+void MidiDragArea::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (col::panelHi);
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (col::accent.withAlpha (0.6f));
+    g.drawRoundedRectangle (r.reduced (1.0f), 4.0f, 1.0f);
+    g.setColour (col::text);
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.drawText ("Drag MIDI", getLocalBounds(), juce::Justification::centred);
+}
+
+void MidiDragArea::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6)
+        return;
+    dragging = true;
+
+    const int p = seq.selectedPattern.load();
+    const auto safeName = juce::File::createLegalFileName (seq.name).replaceCharacter (' ', '_');
+    const auto name = safeName + juce::String::formatted ("_%c%d.mid", 'A' + p / kPerBank, p % kPerBank + 1);
+    auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (name);
+    seq.writeMidiFile (p, proc.currentBpm.load(), f);
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ f.getFullPathName() }, false, this);
+}
+
+//==============================================================================
+// Body
+DrumSequencerBody::DrumSequencerBody (SuperPatternProcessor& p, DrumSequencer& d)
+    : proc (p), seq (d), grid (d), dragArea (p, d)
+{
+    muteBtn.setClickingTogglesState (true);
+    muteBtn.setTooltip ("Pattern playback on/off (mutes the pattern, the sequencer keeps running)");
+    muteBtn.onClick = [this] { seq.muted = ! muteBtn.getToggleState(); };
+    addAndMakeVisible (muteBtn);
+
+    styleLabel (patLbl, "PATTERN");
+    addAndMakeVisible (patLbl);
+    for (int i = 0; i < kPerBank; ++i)
+    {
+        patternBtns[i].setButtonText (juce::String (i + 1));
+        patternBtns[i].onClick = [this, i] { seq.requestPattern (bank * kPerBank + i); refresh (blinkState); };
+        addAndMakeVisible (patternBtns[i]);
+    }
+    for (int i = 0; i < kBanks; ++i)
+    {
+        bankBtns[i].setButtonText (juce::String::charToString ((juce::juce_wchar) ('A' + i)));
+        bankBtns[i].setColour (juce::TextButton::buttonOnColourId, col::warm);
+        bankBtns[i].onClick = [this, i] { bank = i; refresh (blinkState); };
+        addAndMakeVisible (bankBtns[i]);
+    }
+    bank = seq.selectedPattern.load() / kPerBank;
+
+    stepsSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    stepsSlider.setTextBoxStyle (juce::Slider::TextBoxAbove, false, 60, 22);
+    stepsSlider.setRange (1, kMaxSteps, 1);
+    stepsSlider.onValueChange = [this]
+    {
+        seq.patterns[(size_t) seq.selectedPattern.load()].length = (int) stepsSlider.getValue();
+        refresh (blinkState);
+    };
+    addAndMakeVisible (stepsSlider);
+    styleLabel (stepsLbl, "STEPS");     addAndMakeVisible (stepsLbl);
+
+    for (int i = 0; i < kNumResolutions; ++i)
+        resolutionBox.addItem (kResolutionNames[i], i + 1);
+    resolutionBox.onChange = [this]
+    {
+        seq.patterns[(size_t) seq.selectedPattern.load()].resolution = resolutionBox.getSelectedId() - 1;
+    };
+    addAndMakeVisible (resolutionBox);
+    styleLabel (resLbl, "RESOLUTION");  addAndMakeVisible (resLbl);
+
+    shuffleBtn.setClickingTogglesState (true);
+    shuffleBtn.onClick = [this] { seq.patterns[(size_t) seq.selectedPattern.load()].shuffle = shuffleBtn.getToggleState(); };
+    addAndMakeVisible (shuffleBtn);
+    styleKnob (shuffleKnob, 0, 100, 1, "%");
+    shuffleKnob.onValueChange = [this] { seq.shuffleAmount = (float) shuffleKnob.getValue() / 100.0f; };
+    addAndMakeVisible (shuffleKnob);
+    styleLabel (shuffleLbl, "SHUFFLE AMT"); addAndMakeVisible (shuffleLbl);
+
+    const char* pageNames[4] = { "1-16", "17-32", "33-48", "49-64" };
+    for (int i = 0; i < 4; ++i)
+    {
+        pageBtns[i].setButtonText (pageNames[i]);
+        pageBtns[i].onClick = [this, i] { grid.page = i; refresh (blinkState); };
+        addAndMakeVisible (pageBtns[i]);
+    }
+    styleLabel (editLbl, "EDIT STEPS");  addAndMakeVisible (editLbl);
+
+    const char* dynNames[3] = { "Hard", "Medium", "Soft" };
+    const juce::Colour dynCols[3] = { col::hard, col::medium, col::soft };
+    for (int i = 0; i < 3; ++i)
+    {
+        dynBtns[i].setButtonText (dynNames[i]);
+        dynBtns[i].setColour (juce::TextButton::buttonOnColourId, dynCols[i]);
+        dynBtns[i].onClick = [this, i] { grid.dynamic = (uint8_t) (3 - i); refresh (blinkState); };
+        addAndMakeVisible (dynBtns[i]);
+    }
+    styleLabel (dynLbl, "DYNAMIC");      addAndMakeVisible (dynLbl);
+
+    flamBtn.setClickingTogglesState (true);
+    flamBtn.setColour (juce::TextButton::buttonOnColourId, col::flamLed);
+    flamBtn.setTooltip ("When on, new steps are entered with flam. Click the dot above a step to toggle flam.");
+    flamBtn.onClick = [this] { grid.flamMode = flamBtn.getToggleState(); };
+    addAndMakeVisible (flamBtn);
+    styleKnob (flamKnob, 1, 80, 1, " ms");
+    flamKnob.onValueChange = [this] { seq.flamMs = (float) flamKnob.getValue(); };
+    addAndMakeVisible (flamKnob);
+    styleLabel (flamLbl, "FLAM TIME");   addAndMakeVisible (flamLbl);
+
+    styleKnob (gateKnob, 5, 100, 1, "%");
+    gateKnob.onValueChange = [this] { seq.gate = (float) gateKnob.getValue() / 100.0f; };
+    addAndMakeVisible (gateKnob);
+    styleLabel (gateLbl, "GATE");        addAndMakeVisible (gateLbl);
+
+    for (auto* s : { &velHard, &velMed, &velSoft })
+    {
+        s->setSliderStyle (juce::Slider::LinearHorizontal);
+        s->setTextBoxStyle (juce::Slider::TextBoxRight, false, 34, 18);
+        s->setRange (1, 127, 1);
+        addAndMakeVisible (*s);
+    }
+    velHard.setColour (juce::Slider::trackColourId, col::hard);
+    velMed .setColour (juce::Slider::trackColourId, col::medium);
+    velSoft.setColour (juce::Slider::trackColourId, col::soft);
+    velHard.onValueChange = [this] { seq.velHard = (int) velHard.getValue(); };
+    velMed .onValueChange = [this] { seq.velMed  = (int) velMed.getValue(); };
+    velSoft.onValueChange = [this] { seq.velSoft = (int) velSoft.getValue(); };
+    styleLabel (velLbl, "VELOCITY  H / M / S"); addAndMakeVisible (velLbl);
+
+    styleLabel (selectLbl, "SELECT");
+    selectLbl.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (selectLbl);
+    for (int i = 0; i < kLanes; ++i)
+    {
+        laneBtns[i].onClick = [this, i] { selectLane (i); };
+        addAndMakeVisible (laneBtns[i]);
+    }
+    noteSlider.setSliderStyle (juce::Slider::IncDecButtons);
+    noteSlider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 70, 22);
+    noteSlider.setRange (0, 127, 1);
+    noteSlider.textFromValueFunction = [] (double v)
+    {
+        return juce::MidiMessage::getMidiNoteName ((int) v, true, true, 3) + " (" + juce::String ((int) v) + ")";
+    };
+    noteSlider.valueFromTextFunction = [] (const juce::String& t) { return (double) t.getIntValue(); };
+    noteSlider.onValueChange = [this]
+    {
+        seq.notes[(size_t) grid.lane] = (int) noteSlider.getValue();
+        refresh (blinkState);
+    };
+    addAndMakeVisible (noteSlider);
+    styleLabel (noteLbl, "NOTE");        addAndMakeVisible (noteLbl);
+
+    addAndMakeVisible (grid);
+
+    editBtn.onClick = [this] { showEditMenu(); };
+    addAndMakeVisible (editBtn);
+    exportBtn.onClick = [this]
+    {
+        const int pi = seq.selectedPattern.load();
+        chooser = std::make_unique<juce::FileChooser> ("Save pattern as MIDI",
+            juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile (fileName (pi)), "*.mid");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [this, pi] (const juce::FileChooser& fc)
+                              {
+                                  auto f = fc.getResult();
+                                  if (f != juce::File())
+                                      seq.writeMidiFile (pi, proc.currentBpm.load(), f.withFileExtension ("mid"));
+                              });
+    };
+    addAndMakeVisible (exportBtn);
+    addAndMakeVisible (dragArea);
+
+    shuffleKnob.setValue (seq.shuffleAmount.load() * 100.0, juce::dontSendNotification);
+    flamKnob.setValue (seq.flamMs.load(), juce::dontSendNotification);
+    gateKnob.setValue (seq.gate.load() * 100.0, juce::dontSendNotification);
+    velHard.setValue (seq.velHard.load(), juce::dontSendNotification);
+    velMed .setValue (seq.velMed.load(),  juce::dontSendNotification);
+    velSoft.setValue (seq.velSoft.load(), juce::dontSendNotification);
+    selectLane (0);
+}
+
+juce::String DrumSequencerBody::patternName (int p) const
+{
+    return juce::String::charToString ((juce::juce_wchar) ('A' + p / kPerBank)) + juce::String (p % kPerBank + 1);
+}
+
+juce::String DrumSequencerBody::fileName (int p) const
+{
+    return juce::File::createLegalFileName (seq.name).replaceCharacter (' ', '_') + "_" + patternName (p) + ".mid";
+}
+
+void DrumSequencerBody::selectLane (int l)
+{
+    grid.lane = l;
+    noteSlider.setValue (seq.notes[(size_t) l].load(), juce::dontSendNotification);
+    noteSlider.updateText();
+    refresh (blinkState);
+}
+
+void DrumSequencerBody::refresh (int blink)
+{
+    blinkState = blink;
+    const int p = seq.selectedPattern.load();
+    const int pending = seq.pendingPattern.load();
+    auto& pat = seq.patterns[(size_t) p];
+    const int length = pat.length.load();
+
+    muteBtn.setToggleState (! seq.muted.load(), juce::dontSendNotification);
+    for (int i = 0; i < kPerBank; ++i)
+    {
+        const int idx = bank * kPerBank + i;
+        const bool isPending = idx == pending && (blink / 8) % 2 == 0;
+        patternBtns[i].setToggleState (idx == p || isPending, juce::dontSendNotification);
+    }
+    for (int i = 0; i < kBanks; ++i)
+        bankBtns[i].setToggleState (i == bank, juce::dontSendNotification);
+
+    stepsSlider.setValue (length, juce::dontSendNotification);
+    resolutionBox.setSelectedId (pat.resolution.load() + 1, juce::dontSendNotification);
+    shuffleBtn.setToggleState (pat.shuffle.load(), juce::dontSendNotification);
+
+    const int pages = (length - 1) / kPageSize + 1;
+    for (int i = 0; i < 4; ++i)
+    {
+        pageBtns[i].setToggleState (i == grid.page, juce::dontSendNotification);
+        pageBtns[i].setAlpha (i < pages ? 1.0f : 0.45f);
+    }
+    for (int i = 0; i < 3; ++i)
+        dynBtns[i].setToggleState (grid.dynamic == 3 - i, juce::dontSendNotification);
+
+    for (int i = 0; i < kLanes; ++i)
+    {
+        laneBtns[i].setButtonText (juce::String (i + 1) + "  " + juce::MidiMessage::getMidiNoteName (seq.notes[(size_t) i].load(), true, true, 3));
+        laneBtns[i].setToggleState (i == grid.lane, juce::dontSendNotification);
+    }
+    grid.repaint();
+}
+
+void DrumSequencerBody::paintSummary (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    const int p = seq.selectedPattern.load();
+    auto& pat = seq.patterns[(size_t) p];
+    const int length = pat.length.load();
+    const int cur = seq.currentStep.load();
+
+    g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+    g.setColour (col::warm);
+    g.drawText (patternName (p), area.removeFromLeft (30), juce::Justification::centredLeft);
+    g.setFont (juce::FontOptions (11.0f));
+    g.setColour (col::dim);
+    g.drawText (juce::String (length) + " steps  " + kResolutionNames[pat.resolution.load()]
+                  + (pat.shuffle.load() ? "  shuffle" : "") + (seq.muted.load() ? "  muted" : ""),
+                area.removeFromLeft (150), juce::Justification::centredLeft);
+
+    // Mini view of the current page: a step is lit if any lane plays on it.
+    const int page = cur >= 0 ? cur / kPageSize : 0;
+    auto strip = area.reduced (0, 7).toFloat();
+    const float w = juce::jmin (18.0f, strip.getWidth() / kPageSize);
+    for (int i = 0; i < kPageSize; ++i)
+    {
+        const int s = page * kPageSize + i;
+        uint8_t lvl = Off;
+        for (int l = 0; l < kLanes; ++l)
+            lvl = juce::jmax (lvl, pat.steps[(size_t) l][(size_t) s].level.load());
+
+        auto r = juce::Rectangle<float> (strip.getX() + i * w, strip.getY(), w - 3.0f, strip.getHeight());
+        juce::Colour c = lvl == Hard ? col::hard : lvl == Medium ? col::medium : lvl == Soft ? col::soft : col::stepOff;
+        if (s >= length) c = c.withMultipliedAlpha (0.3f);
+        g.setColour (c);
+        g.fillRoundedRectangle (r, 2.5f);
+        if (s == cur)
+        {
+            g.setColour (juce::Colours::white);
+            g.drawRoundedRectangle (r, 2.5f, 1.5f);
+        }
+    }
+}
+
+void DrumSequencerBody::showEditMenu()
+{
+    juce::PopupMenu m;
+    const int p = seq.selectedPattern.load();
+    const int lane = grid.lane;
+    m.addSectionHeader ("Pattern " + patternName (p));
+    m.addItem ("Copy Pattern",  [this, p] { clipboard = seq.snapshot (p); clipboardValid = true; });
+    m.addItem ("Paste Pattern", clipboardValid, false, [this, p] { seq.restore (p, clipboard); refresh (blinkState); });
+    m.addItem ("Clear Pattern", [this, p] { seq.clearPattern (p); });
+    m.addSeparator();
+    m.addItem ("Shift Pattern Left",  [this, p] { seq.shiftPattern (p, -1); });
+    m.addItem ("Shift Pattern Right", [this, p] { seq.shiftPattern (p, +1); });
+    m.addItem ("Randomize Pattern",   [this, p] { seq.randomize (p); });
+    m.addItem ("Alter Pattern",       [this, p] { seq.alter (p); });
+    m.addSectionHeader ("Selected lane (" + juce::String (lane + 1) + ")");
+    m.addItem ("Shift Lane Left",  [this, p, lane] { seq.shiftPattern (p, -1, lane); });
+    m.addItem ("Shift Lane Right", [this, p, lane] { seq.shiftPattern (p, +1, lane); });
+    m.addItem ("Randomize Lane",   [this, p, lane] { seq.randomize (p, lane); });
+    m.addItem ("Alter Lane",       [this, p, lane] { seq.alter (p, lane); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (editBtn));
+}
+
+void DrumSequencerBody::paint (juce::Graphics& g)
+{
+    g.setColour (col::panelHi.withAlpha (0.35f));
+    g.fillRoundedRectangle (juce::Rectangle<float> (8, 8, (float) getWidth() - 16, 116), 6.0f);
+}
+
+void DrumSequencerBody::resized()
+{
+    const int top = 14;
+    muteBtn.setBounds (16, top, 80, 26);
+    patLbl.setBounds (106, top - 4, 126, 14);
+    for (int i = 0; i < kPerBank; ++i)
+        patternBtns[i].setBounds (106 + (i % 4) * 32, top + 12 + (i / 4) * 30, 30, 28);
+    for (int i = 0; i < kBanks; ++i)
+        bankBtns[i].setBounds (106 + i * 32, top + 74, 30, 22);
+
+    int x = 250;
+    stepsLbl.setBounds (x, top, 80, 16);
+    stepsSlider.setBounds (x, top + 18, 80, 60);
+    x += 92;
+    resLbl.setBounds (x, top, 90, 16);
+    resolutionBox.setBounds (x, top + 20, 90, 26);
+    x += 102;
+    shuffleBtn.setBounds (x, top + 2, 76, 26);
+    shuffleLbl.setBounds (x - 4, top + 32, 84, 14);
+    shuffleKnob.setBounds (x + 6, top + 46, 64, 58);
+    x += 92;
+    editLbl.setBounds (x, top, 70, 16);
+    for (int i = 0; i < 4; ++i)
+        pageBtns[i].setBounds (x, top + 18 + i * 22, 70, 21);
+    x += 82;
+    dynLbl.setBounds (x, top, 76, 16);
+    for (int i = 0; i < 3; ++i)
+        dynBtns[i].setBounds (x, top + 18 + i * 28, 76, 26);
+    x += 88;
+    flamBtn.setBounds (x, top + 2, 70, 26);
+    flamLbl.setBounds (x - 6, top + 32, 82, 14);
+    flamKnob.setBounds (x + 3, top + 46, 64, 58);
+    x += 82;
+    gateLbl.setBounds (x, top + 32, 64, 14);
+    gateKnob.setBounds (x, top + 46, 64, 58);
+    x += 76;
+    const int vw = getWidth() - x - 20;
+    velLbl.setBounds (x, top, vw, 16);
+    velHard.setBounds (x, top + 22, vw, 22);
+    velMed .setBounds (x, top + 48, vw, 22);
+    velSoft.setBounds (x, top + 74, vw, 22);
+
+    const int selY = 134;
+    selectLbl.setBounds (16, selY, 56, 28);
+    const int laneW = 64;
+    for (int i = 0; i < kLanes; ++i)
+        laneBtns[i].setBounds (72 + i * (laneW + 4), selY, laneW, 28);
+    const int nx = 72 + kLanes * (laneW + 4) + 12;
+    noteLbl.setBounds (nx, selY - 10, 40, 12);
+    noteSlider.setBounds (nx, selY + 2, juce::jmin (180, getWidth() - nx - 16), 26);
+
+    grid.setBounds (16, selY + 36, getWidth() - 32, 100);
+
+    const int ty = getHeight() - 36;
+    editBtn.setBounds (16, ty, 90, 28);
+    exportBtn.setBounds (112, ty, 90, 28);
+    dragArea.setBounds (208, ty, 100, 28);
+}
+} // namespace sp::ui

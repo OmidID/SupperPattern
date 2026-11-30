@@ -5,21 +5,43 @@ It makes no sound itself; it plays any instrument you route it to.
 
 ![screenshot](docs/screenshot.png)
 
-## Features
+## The rack
 
-- 10 lanes (**Select**). Each lane has its own MIDI note and channel.
+SuperPattern starts as an empty rack. Click **+ ADD DEVICE** to add devices. Each new device goes to the bottom and is named *Pattern 1*, *Pattern 2*, and so on. Double-click a name to rename it.
+
+Every device has a header with these controls:
+
+- **▼ / ▶** collapses the device to a single line or expands it again. A collapsed device shows its pattern, length, resolution and a mini step view. Double-clicking the header also toggles it.
+- **CH**: the MIDI channel this device plays on.
+- **RUN** runs only this device while the transport is stopped. It lights whenever the device is playing.
+- **BYPASS** turns the device completely off.
+- **▲ ▼** moves the device up or down, and **✕** removes it.
+
+### Toolbar
+
+- **PLAY ALL / STOP ALL** start or stop every device together. STOP ALL also stops devices that were started with RUN.
+- **SYNC**, when on, follows MIDI clock (SYNC IN) or the host. When off, the plugin uses its own **BPM** and the PLAY / STOP buttons.
+- **MIDI OUT**, **SYNC IN** and **To host** set the routing (see below).
+- **Collapse all** and **Expand all** fold or unfold every device.
+
+## Drum Pattern Sequencer (device)
+
+- 10 lanes (**Select**). Each lane has its own note. The device has one MIDI channel.
 - 1–64 steps per pattern, edited in pages of 16 (**Edit Steps**).
 - 32 patterns: banks **A–D** × patterns **1–8**. While playing, a pattern change happens on the next bar.
 - **Resolution** from 1/2 to 1/128, including triplets.
-- **Dynamic** sets three velocity levels: Hard, Medium and Soft. Each level's velocity value can be changed.
-  - Click to enter a step with the selected dynamic. Shift-click enters Hard, Option-click enters Soft. Click-drag paints steps.
-- **Shuffle** is set per pattern, with a global amount knob.
-- **Flam**: turn on the Flam button to add flam to new steps, or click the small dot above any step. Flam time is set in ms.
-- **Gate** sets the note length.
-- **Run** plays on an internal clock when the host is stopped. Otherwise the sequencer follows the host's transport and tempo.
-- **Pattern** button mutes playback and **Enable Pattern Section** bypasses the sequencer.
-- **Edit…** menu: copy, paste, clear, shift left/right, randomize and alter, for the whole pattern or the selected lane.
-- **Save .mid** and **Drag MIDI** export the current pattern as a MIDI file.
+- **Dynamic** sets three velocity levels: Hard, Medium and Soft, each with its own velocity value. Shift-click enters Hard, Option-click enters Soft, and click-drag paints steps.
+- **Shuffle**, **Flam** (with flam time) and **Gate**.
+- The **Edit…** menu has copy, paste, clear, shift, randomize and alter. **Save .mid** and **Drag MIDI** export the current pattern.
+
+## Adding a new device type
+
+1. Engine: subclass `sp::Device` (`Source/Device.h`) and implement `render()`, plus `saveState()` / `loadState()`.
+2. Panel: subclass `sp::ui::DeviceBody` (`Source/UI/DeviceComponent.h`).
+3. Register the engine in `Source/DeviceRegistry.cpp` and the panel in `Source/UI/DeviceUIRegistry.cpp`.
+
+The generic header (name, channel, run, bypass, collapse), the transport, the MIDI outputs and save/load are shared by all device types.
+See `DrumSequencer` and `DrumSequencerUI` for a complete example.
 
 ## MIDI output
 

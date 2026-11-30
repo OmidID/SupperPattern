@@ -1,0 +1,352 @@
+#include "DrumSequencer.h"
+
+namespace sp
+{
+using namespace drum;
+
+DrumSequencer::DrumSequencer() : Device (typeID)
+{
+    for (int l = 0; l < kLanes; ++l)
+        notes[(size_t) l] = kDefaultNotes[l];
+}
+
+int DrumSequencer::velocityFor (uint8_t level) const
+{
+    switch (level)
+    {
+        case Soft:   return velSoft.load();
+        case Medium: return velMed.load();
+        case Hard:   return velHard.load();
+        default:     return 0;
+    }
+}
+
+double DrumSequencer::stepTime (long long k, double stepLen, bool shuffle, float amount)
+{
+    double t = (double) k * stepLen;
+    if (shuffle && (k & 1) != 0)
+        t += stepLen * 0.5 * (double) amount;   // swing: delay every 2nd step
+    return t;
+}
+
+//==============================================================================
+void DrumSequencer::generate (int patternIndex, double fromPpq, double toPpq, const Block& b, juce::MidiBuffer& out)
+{
+    auto& p = patterns[(size_t) patternIndex];
+    const int length     = juce::jlimit (1, kMaxSteps, p.length.load());
+    const double stepLen = kResolutionBeats[juce::jlimit (0, kNumResolutions - 1, p.resolution.load())];
+    const bool shuffle   = p.shuffle.load();
+    const float amount   = shuffleAmount.load();
+    const int ch         = juce::jlimit (1, 16, channel.load());
+    const auto flamSamples = (juce::int64) (flamMs.load() * 0.001 * sampleRate);
+    const auto gateSamples = juce::jmax ((juce::int64) 1, (juce::int64) (stepLen * b.samplesPerQuarter * gate.load()));
+
+    for (long long k = (long long) std::floor (fromPpq / stepLen) - 1;; ++k)
+    {
+        if ((double) k * stepLen >= toPpq)
+            break;
+
+        const double t = stepTime (k, stepLen, shuffle, amount);
+        if (t < fromPpq || t >= toPpq)
+            continue;
+
+        const int stepIdx = (int) (((k % length) + length) % length);
+        currentStep = stepIdx;
+
+        if (muted.load())
+            continue;
+
+        const int offset = b.offsetFor (t);
+        const juce::int64 abs = b.sampleCounter + offset;
+
+        for (int l = 0; l < kLanes; ++l)
+        {
+            auto& s = p.steps[(size_t) l][(size_t) stepIdx];
+            const uint8_t lvl = s.level.load();
+            if (lvl == Off)
+                continue;
+
+            const int note = juce::jlimit (0, 127, notes[(size_t) l].load());
+            const int vel  = juce::jlimit (1, 127, velocityFor (lvl));
+
+            if (s.flam.load() && flamSamples > 0)
+            {
+                const int grace = juce::jlimit (1, 127, (int) (vel * 0.7f));
+                out.addEvent (juce::MidiMessage::noteOn (ch, note, (juce::uint8) grace), offset);
+                schedule (abs + juce::jmin (flamSamples - 1, gateSamples), juce::MidiMessage::noteOff (ch, note));
+                schedule (abs + flamSamples, juce::MidiMessage::noteOn (ch, note, (juce::uint8) vel));
+                schedule (abs + flamSamples + gateSamples, juce::MidiMessage::noteOff (ch, note));
+            }
+            else
+            {
+                out.addEvent (juce::MidiMessage::noteOn (ch, note, (juce::uint8) vel), offset);
+                schedule (abs + gateSamples, juce::MidiMessage::noteOff (ch, note));
+            }
+        }
+    }
+}
+
+void DrumSequencer::render (const Block& b, juce::MidiBuffer& out)
+{
+    const int pp = pendingPattern.load();
+
+    if (pp >= 0 && b.justStarted)
+    {
+        selectedPattern = pp;
+        pendingPattern = -1;
+    }
+    else if (pp >= 0)
+    {
+        // Switch pattern on the next downbeat (bar line).
+        const double barLen = b.tsNum * 4.0 / juce::jmax (1, b.tsDen);
+        const double nextBar = std::ceil (b.fromPpq / barLen - 1.0e-9) * barLen;
+        if (nextBar < b.toPpq)
+        {
+            generate (selectedPattern, b.fromPpq, nextBar, b, out);
+            selectedPattern = pp;
+            pendingPattern = -1;
+            generate (pp, nextBar, b.toPpq, b, out);
+            return;
+        }
+    }
+    generate (selectedPattern, b.fromPpq, b.toPpq, b, out);
+}
+
+void DrumSequencer::stopped (juce::MidiBuffer& out)
+{
+    Device::stopped (out);
+    currentStep = -1;
+    const int pp = pendingPattern.exchange (-1);
+    if (pp >= 0) selectedPattern = pp;
+}
+
+//==============================================================================
+void DrumSequencer::requestPattern (int index)
+{
+    index = juce::jlimit (0, kPatterns - 1, index);
+    if (isPlaying.load()) pendingPattern = index;
+    else                  selectedPattern = index;
+}
+
+PatternData DrumSequencer::snapshot (int p) const
+{
+    PatternData d;
+    auto& src = patterns[(size_t) p];
+    for (int l = 0; l < kLanes; ++l)
+        for (int s = 0; s < kMaxSteps; ++s)
+        {
+            d.level[l][s] = src.steps[(size_t) l][(size_t) s].level.load();
+            d.flam [l][s] = src.steps[(size_t) l][(size_t) s].flam.load();
+        }
+    d.length = src.length.load();
+    d.resolution = src.resolution.load();
+    d.shuffle = src.shuffle.load();
+    return d;
+}
+
+void DrumSequencer::restore (int p, const PatternData& d)
+{
+    auto& dst = patterns[(size_t) p];
+    for (int l = 0; l < kLanes; ++l)
+        for (int s = 0; s < kMaxSteps; ++s)
+        {
+            dst.steps[(size_t) l][(size_t) s].level = d.level[l][s];
+            dst.steps[(size_t) l][(size_t) s].flam  = d.flam[l][s];
+        }
+    dst.length = juce::jlimit (1, kMaxSteps, d.length);
+    dst.resolution = juce::jlimit (0, kNumResolutions - 1, d.resolution);
+    dst.shuffle = d.shuffle;
+}
+
+void DrumSequencer::clearPattern (int p)
+{
+    PatternData d;
+    d.length = patterns[(size_t) p].length.load();
+    d.resolution = patterns[(size_t) p].resolution.load();
+    restore (p, d);
+}
+
+void DrumSequencer::shiftPattern (int p, int direction, int lane)
+{
+    auto d = snapshot (p);
+    auto out = d;
+    const int len = juce::jlimit (1, kMaxSteps, d.length);
+    for (int l = 0; l < kLanes; ++l)
+    {
+        if (lane >= 0 && l != lane) continue;
+        for (int s = 0; s < len; ++s)
+        {
+            const int to = ((s + direction) % len + len) % len;
+            out.level[l][to] = d.level[l][s];
+            out.flam [l][to] = d.flam [l][s];
+        }
+    }
+    restore (p, out);
+}
+
+void DrumSequencer::randomize (int p, int lane)
+{
+    auto d = snapshot (p);
+    auto& rng = juce::Random::getSystemRandom();
+    const int len = juce::jlimit (1, kMaxSteps, d.length);
+    for (int l = 0; l < kLanes; ++l)
+    {
+        if (lane >= 0 && l != lane) continue;
+        const float density = 0.15f + rng.nextFloat() * 0.3f;
+        for (int s = 0; s < len; ++s)
+        {
+            d.level[l][s] = rng.nextFloat() < density ? (uint8_t) (1 + rng.nextInt (3)) : (uint8_t) Off;
+            d.flam [l][s] = d.level[l][s] != Off && rng.nextFloat() < 0.05f;
+        }
+    }
+    restore (p, d);
+}
+
+void DrumSequencer::alter (int p, int lane)
+{
+    auto d = snapshot (p);
+    auto& rng = juce::Random::getSystemRandom();
+    const int len = juce::jlimit (1, kMaxSteps, d.length);
+    for (int l = 0; l < kLanes; ++l)
+    {
+        if (lane >= 0 && l != lane) continue;
+        for (int s = len - 1; s > 0; --s)
+        {
+            const int j = rng.nextInt (s + 1);
+            std::swap (d.level[l][s], d.level[l][j]);
+            std::swap (d.flam [l][s], d.flam [l][j]);
+        }
+    }
+    restore (p, d);
+}
+
+juce::File DrumSequencer::writeMidiFile (int p, double bpm, const juce::File& file) const
+{
+    constexpr int ppq = 960;
+    const auto d = snapshot (p);
+    const double stepLen = kResolutionBeats[juce::jlimit (0, kNumResolutions - 1, d.resolution)];
+    const double flamQ = flamMs.load() * 0.001 * bpm / 60.0;
+    const int ch = channel.load();
+
+    juce::MidiMessageSequence seq;
+    seq.addEvent (juce::MidiMessage::tempoMetaEvent ((int) (60000000.0 / bpm)), 0);
+
+    for (int s = 0; s < d.length; ++s)
+    {
+        const double t = stepTime (s, stepLen, d.shuffle, shuffleAmount.load());
+        for (int l = 0; l < kLanes; ++l)
+        {
+            if (d.level[l][s] == Off) continue;
+            const int note = notes[(size_t) l].load();
+            const int vel  = juce::jlimit (1, 127, velocityFor (d.level[l][s]));
+            const double len = stepLen * gate.load();
+            double start = t;
+            if (d.flam[l][s])
+            {
+                seq.addEvent (juce::MidiMessage::noteOn (ch, note, (juce::uint8) juce::jlimit (1, 127, (int) (vel * 0.7f))), start * ppq);
+                seq.addEvent (juce::MidiMessage::noteOff (ch, note), (start + juce::jmin (flamQ * 0.9, len)) * ppq);
+                start += flamQ;
+            }
+            seq.addEvent (juce::MidiMessage::noteOn (ch, note, (juce::uint8) vel), start * ppq);
+            seq.addEvent (juce::MidiMessage::noteOff (ch, note), (start + len) * ppq);
+        }
+    }
+    seq.addEvent (juce::MidiMessage::endOfTrack(), d.length * stepLen * ppq);
+    seq.sort();
+    seq.updateMatchedPairs();
+
+    juce::MidiFile mf;
+    mf.setTicksPerQuarterNote (ppq);
+    mf.addTrack (seq);
+    file.deleteFile();
+    juce::FileOutputStream os (file);
+    if (os.openedOk())
+        mf.writeTo (os);
+    return file;
+}
+
+//==============================================================================
+void DrumSequencer::saveState (juce::XmlElement& e) const
+{
+    Device::saveState (e);
+    e.setAttribute ("selected", selectedPattern.load());
+    e.setAttribute ("muted", muted.load());
+    e.setAttribute ("shuffleAmount", (double) shuffleAmount.load());
+    e.setAttribute ("flamMs", (double) flamMs.load());
+    e.setAttribute ("gate", (double) gate.load());
+    e.setAttribute ("velSoft", velSoft.load());
+    e.setAttribute ("velMed", velMed.load());
+    e.setAttribute ("velHard", velHard.load());
+
+    for (int l = 0; l < kLanes; ++l)
+        e.createNewChildElement ("Lane")->setAttribute ("note", notes[(size_t) l].load());
+
+    for (int p = 0; p < kPatterns; ++p)
+    {
+        const auto d = snapshot (p);
+        auto* pe = e.createNewChildElement ("Pattern");
+        pe->setAttribute ("length", d.length);
+        pe->setAttribute ("resolution", d.resolution);
+        pe->setAttribute ("shuffle", d.shuffle);
+        for (int l = 0; l < kLanes; ++l)
+        {
+            juce::String lv, fl;
+            for (int s = 0; s < kMaxSteps; ++s)
+            {
+                lv << juce::String::charToString ((juce::juce_wchar) ('0' + d.level[l][s]));
+                fl << (d.flam[l][s] ? "1" : "0");
+            }
+            pe->setAttribute ("l" + juce::String (l), lv);
+            pe->setAttribute ("f" + juce::String (l), fl);
+        }
+    }
+}
+
+void DrumSequencer::loadState (const juce::XmlElement& e)
+{
+    Device::loadState (e);
+    if (e.hasAttribute ("enabled"))   // version 1 projects
+        bypass = ! e.getBoolAttribute ("enabled", true);
+
+    selectedPattern = juce::jlimit (0, kPatterns - 1, e.getIntAttribute ("selected", 0));
+    muted           = e.getBoolAttribute ("muted", false);
+    shuffleAmount   = (float) e.getDoubleAttribute ("shuffleAmount", 0.5);
+    flamMs          = (float) e.getDoubleAttribute ("flamMs", 20.0);
+    gate            = (float) e.getDoubleAttribute ("gate", 0.5);
+    velSoft         = e.getIntAttribute ("velSoft", 45);
+    velMed          = e.getIntAttribute ("velMed", 90);
+    velHard         = e.getIntAttribute ("velHard", 127);
+
+    int l = 0;
+    for (auto* le : e.getChildWithTagNameIterator ("Lane"))
+    {
+        if (l >= kLanes) break;
+        notes[(size_t) l] = juce::jlimit (0, 127, le->getIntAttribute ("note", kDefaultNotes[l]));
+        if (l == 0 && ! e.hasAttribute ("channel") && le->hasAttribute ("channel"))
+            channel = juce::jlimit (1, 16, le->getIntAttribute ("channel", 10));   // version 1
+        ++l;
+    }
+
+    int p = 0;
+    for (auto* pe : e.getChildWithTagNameIterator ("Pattern"))
+    {
+        if (p >= kPatterns) break;
+        PatternData d;
+        d.length     = pe->getIntAttribute ("length", 16);
+        d.resolution = pe->getIntAttribute ("resolution", kDefaultResolution);
+        d.shuffle    = pe->getBoolAttribute ("shuffle", false);
+        for (int ln = 0; ln < kLanes; ++ln)
+        {
+            const auto lv = pe->getStringAttribute ("l" + juce::String (ln));
+            const auto fl = pe->getStringAttribute ("f" + juce::String (ln));
+            for (int s = 0; s < kMaxSteps; ++s)
+            {
+                if (s < lv.length()) d.level[ln][s] = (uint8_t) juce::jlimit (0, 3, (int) (lv[s] - '0'));
+                if (s < fl.length()) d.flam [ln][s] = fl[s] == '1';
+            }
+        }
+        restore (p, d);
+        ++p;
+    }
+}
+} // namespace sp
