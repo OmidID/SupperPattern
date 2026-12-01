@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SuperPattern VERSION 1.1.0 LANGUAGES C CXX)
+project(SuperPattern VERSION 1.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +38,7 @@ juce_add_plugin(SuperPattern
     PLUGIN_CODE SpPt
     FORMATS ${SP_FORMATS}
     PRODUCT_NAME "SuperPattern"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon/icon_1024.png"
     DESCRIPTION "MIDI pattern rack: step sequencers that play any instrument"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE

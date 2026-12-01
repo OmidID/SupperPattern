@@ -2,11 +2,16 @@
 
 All notable changes to SuperPattern are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.1] – 2026-12-01
+
+### App icon
+- SuperPattern now has its own app icon (four step pads), shown in the Dock, Finder and on Windows.
 
 ### macOS installer
 - New **`SuperPattern-x.y.z-macOS.pkg`** installer for AU, VST3 and the Standalone app (each optional). It installs into `/Library/Audio/Plug-Ins` and `/Applications`.
 - macOS builds are signed with a Developer ID and notarized by Apple, so the `xattr` quarantine step is no longer needed.
+
+### Project
 - New website: [superpattern.toranux.com](https://superpattern.toranux.com).
 - The project moved to [github.com/Toranux/SuperPattern](https://github.com/Toranux/SuperPattern). Plugin hosts now list SuperPattern under **Toranux** (was OmidID).
 - macOS bundle ID is now `com.toranux.superpattern`. Saved projects, host sessions and plugin identity (AU/VST3 codes) are unchanged.
