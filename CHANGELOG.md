@@ -2,7 +2,7 @@
 
 All notable changes to SuperPattern are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] – 2026-12-01
 
 ### Melody Pattern Sequencer (new device)
 - Melodic pattern device for bass lines, leads and arpeggios, in **+ ADD DEVICE**.
