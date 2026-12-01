@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SandboxAccess.h"
 
 static std::atomic<int> instanceCounter { 0 };
 
@@ -465,7 +466,11 @@ namespace
         juce::PropertiesFile& get() { return *settings; }
         std::unique_ptr<juce::PropertiesFile> settings;
         juce::CriticalSection lock;
+        juce::StringArray accessRestored;   // recent projects whose bookmark was resolved this session
     };
+
+    // Security-scoped bookmark of a recent project (macOS sandbox), stored next to the list.
+    juce::String bookmarkKey (const juce::String& path) { return "bookmark:" + path; }
 
     constexpr int maxRecent = 20;
 }
@@ -608,9 +613,31 @@ void SuperPatternProcessor::addRecentProject (const juce::File& file)
     list.removeString (file.getFullPathName());
     list.insert (0, file.getFullPathName());
     while (list.size() > maxRecent)
+    {
+        settings->get().removeValue (bookmarkKey (list[list.size() - 1]));
         list.remove (list.size() - 1);
+    }
     settings->get().setValue ("recentProjects", list.joinIntoString ("\n"));
+
+    const auto bookmark = sp::sandbox::createBookmark (file);
+    if (bookmark.isNotEmpty())
+        settings->get().setValue (bookmarkKey (file.getFullPathName()), bookmark);
     settings->get().saveIfNeeded();
+}
+
+void SuperPatternProcessor::restoreRecentProjectAccess()
+{
+    juce::SharedResourcePointer<AppSettings> settings;
+    const auto list = getRecentProjects();
+    const juce::ScopedLock sl (settings->lock);
+    for (const auto& path : list)
+    {
+        if (settings->accessRestored.contains (path))
+            continue;
+        const auto bookmark = settings->get().getValue (bookmarkKey (path));
+        if (bookmark.isNotEmpty() && sp::sandbox::resolveBookmark (bookmark) != juce::File())
+            settings->accessRestored.add (path);
+    }
 }
 
 void SuperPatternProcessor::forgetRecentProject (const juce::File& file)
@@ -620,6 +647,7 @@ void SuperPatternProcessor::forgetRecentProject (const juce::File& file)
     const juce::ScopedLock sl (settings->lock);
     list.removeString (file.getFullPathName());
     settings->get().setValue ("recentProjects", list.joinIntoString ("\n"));
+    settings->get().removeValue (bookmarkKey (file.getFullPathName()));
     settings->get().saveIfNeeded();
 }
 

@@ -61,5 +61,6 @@ Artefacts: `build/SuperPattern_artefacts/Release/{AU,VST3,Standalone}`.
 ## Platform notes
 
 - macOS: AU + VST3 + Standalone, universal binary in CI. `packaging/macos/make_pkg.sh` builds the `.pkg` installer; CI signs it with Developer ID and notarizes it (secrets listed in `docs/BUILDING.md`). Tag builds fail without those secrets.
+- Mac App Store: `-DSP_APP_STORE=ON` with `-G Xcode` builds the sandboxed Standalone + AUv3 (macOS 12+). `packaging/appstore/make_appstore.sh` signs and uploads it; the CI job `appstore` uploads on tags. Files the user picked are reopened through security-scoped bookmarks (`Source/SandboxAccess.*`), so never read a recent-project path without `restoreRecentProjectAccess()` first. JUCE is used under the Starter licence for this build (see `LICENSING.md`).
 - Windows: no virtual MIDI ports (`MidiOutput::createNewDevice` returns null). Users need loopMIDI.
 - Linux: ALSA virtual port works. Tests need an X display (`xvfb-run`).

@@ -45,6 +45,9 @@ public:
     juce::File getProjectFile() const;
     juce::StringArray getRecentProjects() const;          // newest first, max 20
     void forgetRecentProject (const juce::File&);
+    // Mac App Store sandbox: re-opens access to the recent projects from their saved bookmarks.
+    // Call before listing or opening them. Does nothing outside the sandbox.
+    void restoreRecentProjectAccess();
 
     //==========================================================================
     // Rack (message thread)

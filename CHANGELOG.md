@@ -7,6 +7,10 @@ All notable changes to SuperPattern are listed here. The format follows [Keep a 
 ### App icon
 - SuperPattern now has its own app icon (four step pads), shown in the Dock, Finder and on Windows.
 
+### Mac App Store
+- New Mac App Store edition: the Standalone app with an **AUv3** plugin inside, sandboxed, for macOS 12+.
+- Recent projects keep working in the sandbox (the app remembers access to each recent file).
+
 ### macOS installer
 - New **`SuperPattern-x.y.z-macOS.pkg`** installer for AU, VST3 and the Standalone app (each optional). It installs into `/Library/Audio/Plug-Ins` and `/Applications`.
 - macOS builds are signed with a Developer ID and notarized by Apple, so the `xattr` quarantine step is no longer needed.

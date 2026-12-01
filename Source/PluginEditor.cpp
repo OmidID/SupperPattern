@@ -182,6 +182,7 @@ void SuperPatternEditor::showProjectMenu()
     m.addItem ("Save", [this] { saveProject(); });
     m.addItem (utf8 ("Save as\xe2\x80\xa6"), [this] { saveProjectAs(); });
 
+    proc.restoreRecentProjectAccess();
     const auto recent = proc.getRecentProjects();
     m.addSectionHeader ("Recent projects");
     if (recent.isEmpty())

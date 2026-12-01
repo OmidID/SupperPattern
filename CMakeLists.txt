@@ -8,6 +8,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(SP_COPY_PLUGINS       "Install the plugins into the user's plug-in folders after building" ON)
 option(SP_BUILD_TESTS        "Build the engine tests (ctest)" OFF)
 option(SP_BUILD_SCREENSHOTS  "Build the tool that renders the documentation screenshots" OFF)
+option(SP_APP_STORE          "Mac App Store build: sandboxed Standalone + AUv3 (use the Xcode generator)" OFF)
+set(SP_BUILD_NUMBER "" CACHE STRING "CFBundleVersion, e.g. the CI run number (defaults to the project version)")
 
 # ---- JUCE -------------------------------------------------------------------------
 # Use a local checkout with -DJUCE_PATH=/path/to/JUCE, otherwise it is downloaded.
@@ -23,7 +25,23 @@ else()
 endif()
 
 # ---- Plugin -----------------------------------------------------------------------
-if(APPLE)
+set(SP_PLUGIN_EXTRA_ARGS)
+if(SP_BUILD_NUMBER)
+    list(APPEND SP_PLUGIN_EXTRA_ARGS BUILD_VERSION ${SP_BUILD_NUMBER})
+endif()
+
+if(APPLE AND SP_APP_STORE)
+    # The App Store allows no AU v2 / VST3. The AUv3 is embedded in the app (Xcode generator only).
+    if(NOT CMAKE_GENERATOR STREQUAL "Xcode")
+        message(FATAL_ERROR "SP_APP_STORE needs the Xcode generator (-G Xcode) to embed the AUv3 in the app")
+    endif()
+    set(SP_FORMATS Standalone AUv3)
+    list(APPEND SP_PLUGIN_EXTRA_ARGS
+        APP_SANDBOX_ENABLED TRUE
+        APP_SANDBOX_OPTIONS com.apple.security.files.user-selected.read-write
+        HARDENED_RUNTIME_ENABLED TRUE
+        PLIST_TO_MERGE "<plist><dict><key>LSApplicationCategoryType</key><string>public.app-category.music</string><key>ITSAppUsesNonExemptEncryption</key><false/></dict></plist>")
+elseif(APPLE)
     set(SP_FORMATS AU VST3 Standalone)
 else()
     set(SP_FORMATS VST3 Standalone)
@@ -47,7 +65,9 @@ juce_add_plugin(SuperPattern
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD ${SP_COPY_PLUGINS}
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
-    VST3_CATEGORIES Instrument Generator)
+    VST3_CATEGORIES Instrument Generator
+    ${SP_PLUGIN_EXTRA_ARGS})
+# The AUv3 extension's bundle ID is com.toranux.superpattern.superpatternAUv3 (set by JUCE).
 
 set(SP_ENGINE_SOURCES
     Source/PluginProcessor.cpp
@@ -63,7 +83,10 @@ set(SP_UI_SOURCES
     Source/UI/DrumSequencerUI.cpp
     Source/UI/MelodySequencerUI.cpp)
 
-target_sources(SuperPattern PRIVATE ${SP_ENGINE_SOURCES} ${SP_UI_SOURCES})
+target_sources(SuperPattern PRIVATE ${SP_ENGINE_SOURCES} ${SP_UI_SOURCES} Source/SandboxAccess.cpp)
+if(APPLE)
+    target_sources(SuperPattern PRIVATE Source/SandboxAccess.mm)
+endif()
 
 target_compile_definitions(SuperPattern PUBLIC
     JUCE_WEB_BROWSER=0
