@@ -33,7 +33,7 @@ juce_add_plugin(SuperPattern
     VERSION ${PROJECT_VERSION}
     COMPANY_NAME "OmidID"
     COMPANY_WEBSITE "https://github.com/OmidID/SupperPattern"
-    BUNDLE_ID "com.omidid.superpattern"
+    BUNDLE_ID "com.toranux.superpattern"
     PLUGIN_MANUFACTURER_CODE Omdx
     PLUGIN_CODE SpPt
     FORMATS ${SP_FORMATS}

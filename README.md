@@ -138,11 +138,11 @@ Get the latest build from the **[Releases page](https://github.com/OmidID/Supper
 
 | Platform | Download | Contents |
 |---|---|---|
-| macOS 11+ (Apple Silicon & Intel) | `SuperPattern-x.y.z-macOS.zip` | `SuperPattern.component` (AU), `SuperPattern.vst3`, `SuperPattern.app` |
+| macOS 11+ (Apple Silicon & Intel) | `SuperPattern-x.y.z-macOS.pkg` (installer, signed & notarized) or `-macOS.zip` | `SuperPattern.component` (AU), `SuperPattern.vst3`, `SuperPattern.app` |
 | Windows 10/11 (64-bit) | `SuperPattern-x.y.z-Windows.zip` | `SuperPattern.vst3`, `SuperPattern.exe` |
 | Linux x86-64 | `SuperPattern-x.y.z-Linux.tar.gz` | `SuperPattern.vst3`, `SuperPattern` (standalone) |
 
-Install folders, first-run steps (including how to open the unsigned macOS build) and MIDI routing for each OS are in **[docs/PLATFORMS.md](docs/PLATFORMS.md)**.
+Install folders, first-run steps and MIDI routing for each OS are in **[docs/PLATFORMS.md](docs/PLATFORMS.md)**.
 
 ## Quick start
 

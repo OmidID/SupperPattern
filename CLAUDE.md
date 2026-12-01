@@ -60,6 +60,6 @@ Artefacts: `build/SuperPattern_artefacts/Release/{AU,VST3,Standalone}`.
 
 ## Platform notes
 
-- macOS: AU + VST3 + Standalone, universal binary in CI, ad-hoc signed and not notarized.
+- macOS: AU + VST3 + Standalone, universal binary in CI. `packaging/macos/make_pkg.sh` builds the `.pkg` installer; CI signs it with Developer ID and notarizes it (secrets listed in `docs/BUILDING.md`). Tag builds fail without those secrets.
 - Windows: no virtual MIDI ports (`MidiOutput::createNewDevice` returns null). Users need loopMIDI.
 - Linux: ALSA virtual port works. Tests need an X display (`xvfb-run`).

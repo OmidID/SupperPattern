@@ -2,6 +2,13 @@
 
 All notable changes to SuperPattern are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### macOS installer
+- New **`SuperPattern-x.y.z-macOS.pkg`** installer for AU, VST3 and the Standalone app (each optional). It installs into `/Library/Audio/Plug-Ins` and `/Applications`.
+- macOS builds are signed with a Developer ID and notarized by Apple, so the `xattr` quarantine step is no longer needed.
+- macOS bundle ID is now `com.toranux.superpattern`. Saved projects, host sessions and plugin identity (AU/VST3 codes) are unchanged.
+
 ## [1.1.0] – 2026-12-01
 
 ### Melody Pattern Sequencer (new device)
