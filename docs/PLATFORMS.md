@@ -11,7 +11,7 @@ SuperPattern is cross-platform, built with JUCE.
 | Recommended loopback port | IAC Driver | loopMIDI | the built-in port, or ALSA/JACK |
 | Status | used daily with MPC Beats | built by CI, feedback welcome | built and tested by CI |
 
-Prebuilt downloads are on the [Releases page](https://github.com/OmidID/SupperPattern/releases). To build it yourself, see [BUILDING.md](BUILDING.md).
+Prebuilt downloads are on the [Releases page](https://github.com/Toranux/SupperPattern/releases). To build it yourself, see [BUILDING.md](BUILDING.md).
 
 ---
 
@@ -28,7 +28,7 @@ Open **`SuperPattern-x.y.z-macOS.pkg`** and follow the installer. It asks for yo
 
 Click **Customize** in the installer to skip any of them. The installer is signed with a Developer ID and notarized by Apple, so macOS opens it without warnings.
 
-Then rescan plugins in your host. Logic and GarageBand list it under **AU Instruments → OmidID → SuperPattern**.
+Then rescan plugins in your host. Logic and GarageBand list it under **AU Instruments → Toranux → SuperPattern**.
 
 If you installed an older version by hand into `~/Library/Audio/Plug-Ins`, delete those copies so your host doesn't list SuperPattern twice.
 
