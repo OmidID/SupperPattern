@@ -3,7 +3,7 @@ name: Website
 on:
   push:
     branches: [ main ]
-    paths: [ 'site/**', 'docs/images/**', 'packaging/appstore/screenshots/**', '.github/workflows/pages.yml' ]
+    paths: [ 'site/**', 'docs/images/**', 'packaging/icon/**', 'packaging/appstore/screenshots/**', '.github/workflows/pages.yml' ]
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,7 @@ jobs:
           mkdir -p _site/images
           cp -R site/. _site/
           cp docs/images/*.png _site/images/
+          cp packaging/icon/icon_1024.png _site/icon.png
           for f in packaging/appstore/screenshots/*.jpg; do
             n=$(basename "$f" | cut -d- -f1)
             cp "$f" "_site/images/appstore-$n.jpg"

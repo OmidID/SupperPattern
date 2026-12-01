@@ -38,6 +38,7 @@ juce_add_plugin(SuperPattern
     PLUGIN_CODE SpPt
     FORMATS ${SP_FORMATS}
     PRODUCT_NAME "SuperPattern"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/packaging/icon/icon_1024.png"
     DESCRIPTION "MIDI pattern rack: step sequencers that play any instrument"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
