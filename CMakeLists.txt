@@ -32,7 +32,7 @@ endif()
 juce_add_plugin(SuperPattern
     VERSION ${PROJECT_VERSION}
     COMPANY_NAME "Toranux"
-    COMPANY_WEBSITE "https://github.com/Toranux/SupperPattern"
+    COMPANY_WEBSITE "https://superpattern.toranux.com"
     BUNDLE_ID "com.toranux.superpattern"
     PLUGIN_MANUFACTURER_CODE Omdx
     PLUGIN_CODE SpPt
