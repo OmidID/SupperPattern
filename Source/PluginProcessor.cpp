@@ -10,7 +10,9 @@ SuperPatternProcessor::SuperPatternProcessor()
     // Own virtual MIDI port (works in hosts that can see it; MPC cannot -> use IAC).
     const int n = ++instanceCounter;
     virtualPortName = n == 1 ? "SuperPattern Out" : "SuperPattern Out " + juce::String (n);
-    virtualOut = juce::MidiOutput::createNewDevice (virtualPortName);
+   #if JUCE_LINUX || JUCE_BSD || JUCE_MAC || JUCE_IOS
+    virtualOut = juce::MidiOutput::createNewDevice (virtualPortName);   // not available on Windows
+   #endif
     if (virtualOut != nullptr)
         virtualOut->startBackgroundThread();
 
