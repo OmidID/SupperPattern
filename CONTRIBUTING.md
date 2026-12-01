@@ -32,3 +32,5 @@ See [Adding a new device type](docs/ARCHITECTURE.md#adding-a-new-device-type). D
 ## License
 
 By contributing you agree that your contributions are licensed under the [AGPL-3.0](LICENSE).
+
+SuperPattern is also published on the Mac App Store, which the AGPL alone doesn't allow. By opening a pull request you also agree that Toranux may distribute your contribution as part of SuperPattern under other terms, such as the App Store's. See [LICENSING.md](LICENSING.md).
