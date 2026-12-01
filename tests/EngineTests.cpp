@@ -551,7 +551,9 @@ void testMelodyTies()
         r.head.playing = true;
         const auto ev = r.run (2.05);                     // to the next downbeat
         const auto ons = pitchesOf (ev);
-        CHECK (ons.size() == 2 && ons[0] == first && ons[1] == first);   // no note-on for the tie
+        // No note-on for the tie: only the rhythm notes on step 0 and on the next downbeat (step 16,
+        // where the melody is already at the higher pitch).
+        CHECK (ons.size() == 2 && ons[0] == first && ons[1] == second);
         const auto pw = pitchWheels (ev);
         CHECK (pw.size() >= 3);
         if (pw.size() >= 3)
@@ -563,8 +565,8 @@ void testMelodyTies()
             CHECK (peak.sample <= 48000 + 3000 + 1);      // glide = half a step
             CHECK_NEAR (pw.back().sample, 96000, 1);      // reset at the next rhythm note...
             CHECK (pw.back().msg.getPitchWheelValue() == 8192);
-            const auto on = noteOns (ev, first);
-            CHECK (on.size() == 2 && pw.back().sample <= on[1]);   // ...before its note-on
+            const auto on = noteOns (ev, second);
+            CHECK (on.size() == 1 && pw.back().sample <= on[0]);   // ...before its note-on
         }
     }
     // Bend values: centre, full range, clamped.
