@@ -3,6 +3,7 @@
 
 #include "PluginProcessor.h"
 #include "DrumSequencer.h"
+#include "MelodySequencer.h"
 #include <iostream>
 
 using namespace sp;
@@ -70,6 +71,7 @@ struct Rig
     }
 
     DrumSequencer& addDrum() { return *static_cast<DrumSequencer*> (proc.addDevice (DrumSequencer::typeID)); }
+    MelodySequencer& addMelody() { return *static_cast<MelodySequencer*> (proc.addDevice (MelodySequencer::typeID)); }
 };
 
 std::vector<long> noteOns (const std::vector<Event>& ev, int note = -1, int channel = -1)
@@ -407,6 +409,277 @@ void testMidiExport()
 }
 } // namespace
 
+//==============================================================================
+// Melody Pattern Sequencer
+namespace
+{
+void flatMelody (MelodySequencer& m, int p, float value)
+{
+    for (auto& c : m.patterns[(size_t) p].contour) c = value;
+}
+
+std::vector<int> pitchesOf (const std::vector<Event>& ev)
+{
+    std::vector<int> r;
+    for (auto& e : ev)
+        if (e.msg.isNoteOn()) r.push_back (e.msg.getNoteNumber());
+    return r;
+}
+
+void testMelodyRhythm()
+{
+    melody::PatternData d;
+    d.ring = 16; d.hits = 4; d.rotate = 0;
+    std::vector<int> hits;
+    for (int s = 0; s < 16; ++s) if (MelodySequencer::isHit (d, s)) hits.push_back (s);
+    CHECK ((hits == std::vector<int> { 0, 4, 8, 12 }));
+
+    d.rotate = 1;
+    hits.clear();
+    for (int s = 0; s < 16; ++s) if (MelodySequencer::isHit (d, s)) hits.push_back (s);
+    CHECK ((hits == std::vector<int> { 1, 5, 9, 13 }));
+
+    d.ring = 32; d.hits = 5; d.rotate = 0;
+    int count = 0;
+    for (int s = 0; s < 32; ++s) count += MelodySequencer::isHit (d, s) ? 1 : 0;
+    CHECK (count == 5);
+    CHECK (MelodySequencer::isHit (d, 0));
+    CHECK (MelodySequencer::isHit (d, 32));          // the ring repeats
+
+    // Ties have their own ring: there can be more ties than notes.
+    d.ring = 16; d.hits = 2; d.ties = 8;
+    int ties = 0;
+    for (int s = 0; s < 16; ++s) ties += MelodySequencer::isTie (d, s) ? 1 : 0;
+    CHECK (ties == 8);
+    CHECK (! MelodySequencer::isTie (d, 0));
+
+    // A rhythm note on the same step wins over the tie.
+    d.hits = 4; d.ties = 16;
+    CHECK (MelodySequencer::isTie (d, 4) && ! MelodySequencer::isTieStep (d, 4));
+    CHECK (MelodySequencer::isTieStep (d, 5));
+}
+
+void testMelodyTonalityAndRange()
+{
+    Rig r;
+    auto& m = r.addMelody();
+    m.key = 2;            // D
+    m.mode = 1;           // Dorian
+    m.octave = 2;         // D2 .. D5
+    auto& p = m.patterns[0];
+    p.hits = 16;
+    p.harmony = (int) melody::Harmony::Scale;
+
+    r.head.playing = true;
+    const auto notes = pitchesOf (r.run (8.0));          // 4 bars at 120 BPM
+    CHECK (notes.size() > 40);
+    const int low = (2 + 2) * 12 + 2;
+    for (int n : notes)
+    {
+        const int pc = ((n - 2) % 12 + 12) % 12;
+        bool inScale = false;
+        for (int st : melody::kModeSteps[1]) inScale = inScale || st == pc;
+        CHECK (inScale);
+        CHECK (n >= low && n <= low + 36);
+    }
+
+    // Chord tones only: each note belongs to the chord of its bar.
+    m.mode = 0; m.key = 0;
+    p.harmony = (int) melody::Harmony::Chord;
+    const auto d = m.snapshot (0);
+    const auto t = m.tonality();
+    for (int k = 0; k < MelodySequencer::loopSteps (d); ++k)
+    {
+        const int pitch = MelodySequencer::pitchAt (d, t, k);
+        if (pitch < 0) continue;
+        const int degree = d.chords[(k / 16) % d.bars];
+        const int pc = pitch % 12;
+        bool chordTone = false;
+        for (int i : { 0, 2, 4 }) chordTone = chordTone || melody::kModeSteps[0][(degree + i) % 7] == pc;
+        CHECK (chordTone);
+    }
+}
+
+std::vector<Event> pitchWheels (const std::vector<Event>& ev)
+{
+    std::vector<Event> r;
+    for (auto& e : ev)
+        if (e.msg.isPitchWheel()) r.push_back (e);
+    return r;
+}
+
+void testMelodyTies()
+{
+    // Same pitch: the rhythm note is held through the ties. No extra notes, no bend.
+    {
+        Rig r;
+        auto& m = r.addMelody();
+        auto& p = m.patterns[0];
+        flatMelody (m, 0, 0.5f);
+        p.hits = 4; p.ties = 16; p.arpNotes = 1;          // tie on every step
+        r.head.playing = true;
+        const auto ev = r.run (2.05);                     // one bar
+        const auto ons = pitchesOf (ev);
+        CHECK (ons.size() == 5);                          // only the 4 rhythm notes + the next downbeat
+        CHECK (pitchWheels (ev).empty());
+        const auto off = noteOffs (ev, ons.empty() ? 0 : ons[0]);
+        CHECK (! off.empty());
+        if (! off.empty())
+            CHECK (off[0] > 3 * 6000);                    // held through the tied steps 1-3
+    }
+    // Different pitch: NO second note. The held note is bent to the new pitch.
+    {
+        Rig r;
+        auto& m = r.addMelody();
+        m.bendRange = 12;
+        m.glide = 0.5f;
+        auto& p = m.patterns[0];
+        p.harmony = (int) melody::Harmony::Scale;
+        flatMelody (m, 0, 0.6f);
+        for (int k = 0; k < 8; ++k) p.contour[(size_t) k] = 0.5f;
+        p.hits = 1;                                       // one rhythm note on step 0
+        p.ties = 1; p.tieRotate = 9;                      // one tie, on step 8
+        const auto d = m.snapshot (0);
+        const auto t = m.tonality();
+        CHECK (MelodySequencer::isTieStep (d, 8));
+        const int first = MelodySequencer::pitchAt (d, t, 0), second = MelodySequencer::pitchAt (d, t, 8);
+        CHECK (first != second && std::abs (second - first) <= 12);
+        CHECK (MelodySequencer::noteAt (d, t, 8, 0.8f, 100, 0).pitch < 0);   // a tie never starts a note
+        const auto bend = MelodySequencer::bendAt (d, t, 8);
+        CHECK (bend.valid && bend.base == first && bend.from == 0 && bend.to == second - first);
+
+        r.head.playing = true;
+        const auto ev = r.run (2.05);                     // to the next downbeat
+        const auto ons = pitchesOf (ev);
+        // No note-on for the tie: only the rhythm notes on step 0 and on the next downbeat (step 16,
+        // where the melody is already at the higher pitch).
+        CHECK (ons.size() == 2 && ons[0] == first && ons[1] == second);
+        const auto pw = pitchWheels (ev);
+        CHECK (pw.size() >= 3);
+        if (pw.size() >= 3)
+        {
+            CHECK (pw.front().sample >= 48000);           // the slide starts at step 8 (two beats)
+            CHECK (pw.front().msg.getPitchWheelValue() != 8192);
+            const auto& peak = pw[pw.size() - 2];         // last point of the slide
+            CHECK (peak.msg.getPitchWheelValue() == MelodySequencer::bendValue (second - first, 12));
+            CHECK (peak.sample <= 48000 + 3000 + 1);      // glide = half a step
+            CHECK_NEAR (pw.back().sample, 96000, 1);      // reset at the next rhythm note...
+            CHECK (pw.back().msg.getPitchWheelValue() == 8192);
+            const auto on = noteOns (ev, second);
+            CHECK (on.size() == 1 && pw.back().sample <= on[0]);   // ...before its note-on
+        }
+    }
+    // Bend values: centre, full range, clamped.
+    CHECK (MelodySequencer::bendValue (0, 12) == 8192);
+    CHECK (MelodySequencer::bendValue (12, 12) == 16383);
+    CHECK (MelodySequencer::bendValue (-12, 12) == 0);
+    CHECK (MelodySequencer::bendValue (30, 12) == 16383);
+    // Ties without any rhythm note never sound.
+    {
+        MelodySequencer m;
+        auto& p = m.patterns[0];
+        flatMelody (m, 0, 0.5f);
+        p.hits = 0; p.ties = 8;
+        const auto d = m.snapshot (0);
+        const auto t = m.tonality();
+        for (int k = 0; k < 16; ++k)
+        {
+            CHECK (MelodySequencer::noteAt (d, t, k, 0.8f, 100, 0).pitch < 0);
+            CHECK (! MelodySequencer::bendAt (d, t, k).valid);
+        }
+    }
+}
+
+void testMelodyArpeggio()
+{
+    MelodySequencer m;
+    auto& p = m.patterns[0];
+    flatMelody (m, 0, 0.3f);
+    p.hits = 16; p.arpNotes = 3; p.arpMode = (int) melody::Arp::Up;
+    p.harmony = (int) melody::Harmony::Chord;
+    for (auto& c : p.chords) c = 0;                       // C major everywhere
+    const auto d = m.snapshot (0);
+    const auto t = m.tonality();
+
+    std::vector<int> seqPitches;
+    for (int k = 0; k < 6; ++k) seqPitches.push_back (MelodySequencer::pitchAt (d, t, k));
+    CHECK (seqPitches[0] < seqPitches[1] && seqPitches[1] < seqPitches[2]);    // goes up
+    CHECK (seqPitches[3] == seqPitches[0] && seqPitches[4] == seqPitches[1]); // and repeats
+    for (int n : seqPitches)
+        CHECK (n % 12 == 0 || n % 12 == 4 || n % 12 == 7);
+}
+
+void testMelodyChordNames()
+{
+    melody::Tonality t;     // C major
+    const char* expected[7] = { "C", "Dm", "Em", "F", "G", "Am", "Bdim" };
+    for (int i = 0; i < 7; ++i)
+        CHECK (MelodySequencer::chordName (t, i) == expected[i]);
+    CHECK (MelodySequencer::romanName (t, 0) == "I");
+    CHECK (MelodySequencer::romanName (t, 5) == "vi");
+    t.mode = 5;             // C minor
+    CHECK (MelodySequencer::chordName (t, 0) == "Cm");
+    CHECK (MelodySequencer::chordName (t, 2) == "D#");
+    CHECK (MelodySequencer::numPositions (t) == 22);   // 3 octaves of 7 steps
+}
+
+void testMelodyState()
+{
+    SuperPatternProcessor proc;
+    auto& m = *static_cast<MelodySequencer*> (proc.addDevice (MelodySequencer::typeID));
+    m.key = 9; m.mode = 7; m.octave = 1; m.gate = 0.6f; m.swing = 0.3f; m.bendRange = 2; m.glide = 1.5f;
+    auto& p = m.patterns[5];
+    p.bars = 8; p.ring = 32; p.hits = 11; p.rotate = 3; p.ties = 4; p.tieRotate = 1;
+    p.arpNotes = 4; p.arpMode = 2; p.harmony = 1; p.resolution = 2;
+    p.chords[6] = 2;
+    p.contour[17] = melody::kRest;
+    p.contour[18] = 0.42f;
+
+    juce::MemoryBlock mb;
+    proc.getStateInformation (mb);
+    SuperPatternProcessor other;
+    other.setStateInformation (mb.getData(), (int) mb.getSize());
+    const auto devices = other.getDevices();
+    CHECK (devices.size() == 1);
+    auto* m2 = devices.empty() ? nullptr : dynamic_cast<MelodySequencer*> (devices[0]);
+    CHECK (m2 != nullptr);
+    if (m2 == nullptr) return;
+
+    CHECK (m2->key.load() == 9 && m2->mode.load() == 7 && m2->octave.load() == 1);
+    CHECK_NEAR (m2->gate.load(), 0.6, 1e-4);
+    CHECK_NEAR (m2->swing.load(), 0.3, 1e-4);
+    CHECK (m2->bendRange.load() == 2);
+    CHECK_NEAR (m2->glide.load(), 1.5, 1e-4);
+    const auto a = m.snapshot (5), b = m2->snapshot (5);
+    CHECK (b.bars == 8 && b.ring == 32 && b.hits == 11 && b.rotate == 3 && b.ties == 4 && b.tieRotate == 1);
+    CHECK (b.arpNotes == 4 && b.arpMode == 2 && b.harmony == 1 && b.resolution == 2);
+    for (int i = 0; i < melody::kMaxBars; ++i) CHECK (a.chords[i] == b.chords[i]);
+    CHECK (b.contour[17] < 0.0f);
+    for (int i = 0; i < melody::kMaxLoop; ++i)
+        CHECK_NEAR (a.contour[i] < 0 ? -1.0f : a.contour[i], b.contour[i] < 0 ? -1.0f : b.contour[i], 0.003);
+}
+
+void testMelodyMidiExport()
+{
+    MelodySequencer m;
+    auto& p = m.patterns[0];
+    p.bars = 2; p.hits = 4; p.ties = 0;
+    flatMelody (m, 0, 0.5f);
+    const auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sp_melody_test.mid");
+    m.writeMidiFile (0, 120.0, f);
+
+    juce::MidiFile mf;
+    juce::FileInputStream in (f);
+    CHECK (in.openedOk() && mf.readFrom (in));
+    int ons = 0;
+    if (mf.getNumTracks() > 0)
+        for (auto* e : *mf.getTrack (0))
+            ons += e->message.isNoteOn() ? 1 : 0;
+    CHECK (ons == 8);                                     // 4 hits x 2 bars
+    f.deleteFile();
+}
+} // namespace
+
 int main()
 {
     // Keep the user's real recent-project list untouched.
@@ -431,6 +704,13 @@ int main()
     testVersion1Migration();
     testProjectFiles();
     testMidiExport();
+    testMelodyRhythm();
+    testMelodyTonalityAndRange();
+    testMelodyTies();
+    testMelodyArpeggio();
+    testMelodyChordNames();
+    testMelodyState();
+    testMelodyMidiExport();
 
     if (failures == 0)
         std::cout << "All SuperPattern engine tests passed.\n";

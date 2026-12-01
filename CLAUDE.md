@@ -35,6 +35,7 @@ Artefacts: `build/SuperPattern_artefacts/Release/{AU,VST3,Standalone}`.
 - `Source/Device.h`: `sp::Device` base, `sp::Block`, device-type registry API.
 - `Source/DeviceRegistry.cpp` and `Source/UI/DeviceUIRegistry.cpp`: register new device types (engine and panel).
 - `Source/DrumSequencer.*` and `Source/UI/DrumSequencerUI.*`: the drum pattern device (10 lanes, 64 steps, 32 patterns, ties, flams).
+- `Source/MelodySequencer.*` and `Source/UI/MelodySequencerUI.*`: the melody device (rhythm + ties rings, tonality, harmony per bar, drawn contour, arpeggio; 32 patterns).
 - `Source/PluginEditor.*`: toolbar + scrollable rack. `Source/UI/DeviceComponent.*`: generic device header and collapse.
 - `tests/EngineTests.cpp`: headless engine tests. `tools/RenderScreenshots.cpp`: doc screenshots.
 - `docs/`: user and developer docs. `README.md` is the landing page.

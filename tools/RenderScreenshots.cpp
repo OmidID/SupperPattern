@@ -5,10 +5,13 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "DrumSequencer.h"
+#include "MelodySequencer.h"
+#include "UI/MelodySequencerUI.h"
 #include <iostream>
 
 using namespace sp;
 using namespace sp::drum;
+using namespace sp::ui;
 
 namespace
 {
@@ -67,6 +70,15 @@ void buildDemo (SuperPatternProcessor& p)
     hits (bass, 0, 2, { 14 }, Soft);
     bass.collapsed = true;
 
+    auto& lead = *static_cast<MelodySequencer*> (p.addDevice (MelodySequencer::typeID));
+    lead.name = "Lead";
+    lead.channel = 4;
+    lead.key = 9;
+    lead.mode = 5;
+    lead.patterns[0].arpNotes = 3;
+    lead.patterns[0].ties = 2;
+    lead.collapsed = true;
+
     auto& chords = add (p, "Chord stabs", 3);
     hits (chords, 0, 0, { 3, 10 }, Medium);
     chords.collapsed = true;
@@ -98,6 +110,39 @@ void save (const juce::Image& img, const juce::File& file)
     juce::FileOutputStream os (file);
     juce::PNGImageFormat().writeImageToStream (img, os);
     std::cout << "wrote " << file.getFullPathName() << "\n";
+}
+
+template <typename T>
+void collect (juce::Component& c, std::vector<T*>& found)
+{
+    if (auto* t = dynamic_cast<T*> (&c)) found.push_back (t);
+    for (auto* child : c.getChildren()) collect (*child, found);
+}
+
+template <typename T>
+T* findFirst (juce::Component& root)
+{
+    std::vector<T*> found;
+    collect (root, found);
+    return found.empty() ? nullptr : found.front();
+}
+
+/** Bounds of `c` in `root`'s coordinates. */
+juce::Rectangle<int> areaOf (juce::Component& root, juce::Component& c)
+{
+    return root.getLocalArea (&c, c.getLocalBounds());
+}
+
+MelodySequencer& addMelody (SuperPatternProcessor& p, const juce::String& name, int channel)
+{
+    auto& m = *static_cast<MelodySequencer*> (p.addDevice (MelodySequencer::typeID));
+    m.name = name;
+    m.channel = channel;
+    m.key = 9;            // A minor, i - VI - III - VII
+    m.mode = 5;
+    for (int i = 0; i < melody::kMaxBars; ++i)
+        m.patterns[0].chords[(size_t) i] = std::array<int, 4> { 0, 5, 2, 6 }[(size_t) (i % 4)];
+    return m;
 }
 
 juce::Image snapshot (juce::Component& c, juce::Rectangle<int> area, float scale)
@@ -136,7 +181,7 @@ int main (int argc, char** argv)
         for (auto* d : p.getDevices()) d->collapsed = true;
         p.rackVersion++;          // forces the editor to lay out again
         ed->refreshNow();
-        ed->setSize (1240, 300);
+        ed->setSize (1240, 340);
         save (snapshot (*ed, ed->getLocalBounds(), scale), out.getChildFile ("collapsed.png"));
     }
 
@@ -162,7 +207,85 @@ int main (int argc, char** argv)
         save (snapshot (*ed, { 10, 96 + 10 + 34 + 128, 1220, 186 }, scale), out.getChildFile ("steps-tie-flam.png"));
     }
 
-    // 5. Empty rack
+    // 5. Melody Pattern Sequencer: one device on its own
+    {
+        SuperPatternProcessor p;
+        p.setOutputDevice ({});
+        p.setClockInput ({});
+        auto& m = addMelody (p, "Lead", 2);
+        auto& pat = m.patterns[0];
+        pat.hits = 7;
+        pat.ties = 3;
+        pat.arpNotes = 3;
+        DemoHead head;
+        play (p, head, 5.3);
+
+        std::unique_ptr<SuperPatternEditor> ed (static_cast<SuperPatternEditor*> (p.createEditor()));
+        ed->setSize (1240, 560);
+        ed->setVisible (true);
+        ed->refreshNow();
+        save (snapshot (*ed, { 0, 96, 1240, 34 + 392 + 20 }, scale), out.getChildFile ("melody.png"));
+    }
+
+    // 6. Drums + melody bass + melody lead, playing (the full window) and close-ups
+    {
+        SuperPatternProcessor p;
+        p.setOutputDevice ({});
+        p.setClockInput ({});
+
+        auto& drums = add (p, "Drums", 10);
+        hits (drums, 0, 0, { 0, 4, 8, 12 }, Hard);
+        hits (drums, 0, 1, { 4, 12 }, Hard);
+        hits (drums, 0, 2, { 2, 6, 10, 14 }, Medium);
+        hits (drums, 0, 2, { 0, 4, 8, 12 }, Soft);
+
+        auto& bass = addMelody (p, "Bass", 2);
+        bass.octave = 1;                           // A1 - A4
+        bass.glide = 0.8f;
+        auto& bp = bass.patterns[0];
+        bp.hits = 6;                               // played notes on 1, 4, 7, 9, 12, 15
+        bp.ties = 6;                               // slides on the steps in between
+        bp.harmony = (int) melody::Harmony::Beats;
+
+        auto& lead = addMelody (p, "Lead", 3);
+        lead.octave = 3;
+        auto& lp = lead.patterns[0];
+        lp.hits = 9;
+        lp.ties = 3;
+        lp.arpNotes = 3;
+        lead.collapsed = true;
+
+        DemoHead head;
+        play (p, head, 6.6);
+
+        std::unique_ptr<SuperPatternEditor> ed (static_cast<SuperPatternEditor*> (p.createEditor()));
+        ed->setSize (1240, 966);
+        ed->setVisible (true);
+        ed->refreshNow();
+        save (snapshot (*ed, ed->getLocalBounds(), scale), out.getChildFile ("melody-rack.png"));
+
+        // Close-ups of the expanded bass
+        std::vector<RhythmRing*> rings;
+        collect (*ed, rings);
+        auto* harmony = findFirst<HarmonyStrip> (*ed);
+        auto* pad = findFirst<PitchPad> (*ed);
+        auto* body = findFirst<MelodySequencerBody> (*ed);
+        if (rings.size() >= 2 && harmony != nullptr && pad != nullptr && body != nullptr)
+        {
+            const auto ringArea = areaOf (*ed, *rings[0]).getUnion (areaOf (*ed, *rings[1]))
+                                    .expanded (14, 10).withTrimmedBottom (-18);
+            save (snapshot (*ed, ringArea, 2.0f), out.getChildFile ("melody-rings.png"));
+
+            const auto b = areaOf (*ed, *body);
+            save (snapshot (*ed, b.withHeight (146), scale), out.getChildFile ("melody-controls.png"));
+
+            const auto padArea = areaOf (*ed, *harmony).getUnion (areaOf (*ed, *pad))
+                                   .withLeft (b.getX() + 8).withRight (b.getRight() - 8).expanded (0, 6);
+            save (snapshot (*ed, padArea, scale), out.getChildFile ("melody-pad.png"));
+        }
+    }
+
+    // 7. Empty rack
     {
         SuperPatternProcessor p;
         p.setOutputDevice ({});

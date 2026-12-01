@@ -12,7 +12,7 @@ SuperPattern makes no sound of its own. You program patterns, and it sends them 
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-ffb454)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-![SuperPattern main window](docs/images/main.png)
+![SuperPattern: a drum pattern and a melody bass playing, with a melody lead collapsed](docs/images/melody-rack.png)
 
 </div>
 
@@ -45,7 +45,7 @@ Classic drum-machine step sequencers are fast and fun, but they are usually tied
 - **Collapse / expand** each device (▼ / ▶, or double-click the header). A collapsed device takes a single line and shows its pattern, length, resolution and a **live mini step view**.
 - **Move** devices up and down, or **remove** them.
 - **Collapse all / Expand all** buttons.
-- The rack is built for **more device types**. The Drum Pattern Sequencer is the first one (see [Architecture](docs/ARCHITECTURE.md)).
+- Two device types: the **Drum Pattern Sequencer** and the **Melody Pattern Sequencer**. The rack is built for more (see [Architecture](docs/ARCHITECTURE.md)).
 
 ### Per device
 | Control | What it does |
@@ -71,6 +71,31 @@ Classic drum-machine step sequencers are fast and fun, but they are usually tied
 - **Pattern** button mutes playback while the sequencer keeps running.
 - **Edit… menu**: copy, paste, clear, shift left/right, randomize and alter, for the whole pattern or only the selected lane. *Alter* moves notes around but keeps long notes in one piece.
 - **Save .mid / Drag MIDI**: export the current pattern as a MIDI file, or drag it straight into your DAW.
+
+### Melody Pattern Sequencer
+![Melody Pattern Sequencer: rhythm and ties rings, tonality, harmony and pitch pad](docs/images/melody.png)
+
+For **bass lines, leads and arpeggios**. You don't place notes one by one. You shape the part with a few controls and the device picks the notes, always in key and on the chords.
+
+#### How it works
+
+![Rhythm and Ties rings](docs/images/melody-rings.png)
+
+1. **Rhythm ring: when a note is played.** The rhythm's notes are spread as evenly as possible over **16 or 32 steps**: 4 of 16 is four on the floor, and 6 or 7 of 16 is a syncopated groove. Drag up/down for more or fewer notes, sideways to turn the pattern.
+2. **Ties ring: when the note slides.** A second, independent ring, with as many ties as you like. A tie plays **no new note**. The note that is sounding is held and its **pitch glides** (MIDI pitch bend) to the next note of the melody, like a finger sliding on a string. When a note and a tie fall on the same step, the note wins.
+3. **Tonality: which notes exist.** Key plus 7 diatonic modes (Major … Locrian), 5 colour modes (harmonic/melodic minor, Phrygian dominant, …) or Atonal. The range is always 3 octaves; you only choose where it starts.
+4. **Harmony: which chord each bar uses.** One chord per bar (1, 2, 4 or 8 bars) is generated from common progressions such as *i – VI – III – VII*. Click a chord to pick another, drag it up/down, or drag it onto another bar to swap.
+5. **Pitch pad: where the melody goes.** A melody line runs through the loop (made for you with **New melody**, or drawn with the mouse). At each note it snaps to a **chord tone** of that bar (or to any scale note), so it always fits the harmony.
+6. **Arpeggio (optional):** each note or tie steps through 2–5 notes of the chord (up, down, up-down, random).
+
+![Harmony and pitch pad: violet notes are played, pink lines are pitch slides at ties](docs/images/melody-pad.png)
+
+- **Violet** blocks on the pad are played notes. **Pink** lines are the slides at ties. The lit rows are the notes of each bar's chord.
+- **Glide** sets the slide time, and **Bend range** must match your synth's pitch-bend range (default ±12).
+- 32 patterns (A–D × 1–8), each with its own loop, rhythm, ties and harmony, plus gate, velocity, accent and swing.
+- **Copy / Paste Harmony** gives a bass and a lead the same chords. **Save .mid / Drag MIDI** export the pattern, including the pitch bends.
+
+![Melody controls](docs/images/melody-controls.png)
 
 ### Transport & sync
 ![Toolbar](docs/images/toolbar.png)

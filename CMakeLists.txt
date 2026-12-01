@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SuperPattern VERSION 1.0.0 LANGUAGES C CXX)
+project(SuperPattern VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,14 +51,16 @@ juce_add_plugin(SuperPattern
 set(SP_ENGINE_SOURCES
     Source/PluginProcessor.cpp
     Source/DeviceRegistry.cpp
-    Source/DrumSequencer.cpp)
+    Source/DrumSequencer.cpp
+    Source/MelodySequencer.cpp)
 
 set(SP_UI_SOURCES
     Source/PluginEditor.cpp
     Source/UI/Theme.cpp
     Source/UI/DeviceComponent.cpp
     Source/UI/DeviceUIRegistry.cpp
-    Source/UI/DrumSequencerUI.cpp)
+    Source/UI/DrumSequencerUI.cpp
+    Source/UI/MelodySequencerUI.cpp)
 
 target_sources(SuperPattern PRIVATE ${SP_ENGINE_SOURCES} ${SP_UI_SOURCES})
 
