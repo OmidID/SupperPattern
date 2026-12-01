@@ -1,5 +1,6 @@
 #include "DeviceComponent.h"
 #include "DrumSequencerUI.h"
+#include "MelodySequencerUI.h"
 
 namespace sp::ui
 {
@@ -8,6 +9,8 @@ std::unique_ptr<DeviceBody> createBodyFor (SuperPatternProcessor& proc, Device& 
 {
     if (auto* drum = dynamic_cast<DrumSequencer*> (&device))
         return std::make_unique<DrumSequencerBody> (proc, *drum);
+    if (auto* mel = dynamic_cast<MelodySequencer*> (&device))
+        return std::make_unique<MelodySequencerBody> (proc, *mel);
 
     return nullptr;
 }

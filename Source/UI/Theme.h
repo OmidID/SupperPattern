@@ -21,6 +21,10 @@ namespace col
     const juce::Colour flamLed  { 0xffff5d73 };
     const juce::Colour bypass   { 0xffe0566b };
     const juce::Colour play     { 0xff5ad17a };
+    // Melody Pattern Sequencer accent
+    const juce::Colour melody   { 0xffa78bfa };
+    const juce::Colour melodyLo { 0xff3b3458 };
+    const juce::Colour tie      { 0xfff472b6 };
 }
 
 class LookAndFeel : public juce::LookAndFeel_V4

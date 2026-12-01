@@ -2,6 +2,18 @@
 
 All notable changes to SuperPattern are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Melody Pattern Sequencer (new device)
+- Melodic pattern device for bass lines, leads and arpeggios, in **+ ADD DEVICE**.
+- **Rhythm ring** (notes spread evenly over 16 or 32 steps, drag to change or turn) and an independent **Ties ring**. Rhythm steps play notes. Tie steps play no note: they hold the sounding note and slide its pitch to the next one with MIDI pitch bend (**Glide** time, **Bend range** to match the synth). There can be more ties than notes, and a rhythm note wins on a shared step.
+- **Tonality**: key, 7 diatonic and 5 colour modes, and Atonal. Fixed 3-octave range with a selectable start, 7 notes per octave.
+- **Harmony** per pattern: one chord per bar (1/2/4/8 bars), generated automatically. Click, drag up/down, or drag onto another bar to swap.
+- **Pitch pad** to draw the melody line. It snaps to chord tones, chord tones on beats, or the whole scale, and erased parts are silent.
+- **Automatic arpeggio** over 2–5 chord notes (up, down, up-down, random).
+- Docs: "How it works" in the README and User Guide, with new screenshots.
+- 32 patterns (A–D × 1–8), gate, velocity, accent, swing, Edit menu (copy/paste pattern or harmony, shift, random rhythm, new melody), Save .mid and Drag MIDI.
+
 ## [1.0.0] – 2026-12-01
 
 First public release.
