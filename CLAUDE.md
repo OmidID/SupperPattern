@@ -1,0 +1,64 @@
+# CLAUDE.md
+
+Guidance for Claude (and other AI coding assistants) working in this repository.
+
+## What this is
+
+**SuperPattern** is a JUCE 8 audio plugin (AU / VST3 / Standalone, C++17, CMake). It is a *rack* of MIDI pattern sequencers. It produces **no audio**, only MIDI. Its notes go to a MIDI port (IAC Driver / loopMIDI / hardware / its own virtual port) and/or the plugin MIDI out. It syncs to MIDI clock or the host.
+
+The main user runs it on **macOS with MPC Beats**. MPC can't route plugin MIDI to other tracks and doesn't report transport to plugins, which is why the IAC + MIDI clock design exists. Don't "simplify" that away.
+
+## Commands
+
+```bash
+# configure + build (downloads JUCE 8.0.9 on first run; add -DJUCE_PATH=… to use a local copy)
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DSP_BUILD_TESTS=ON -DSP_COPY_PLUGINS=OFF
+cmake --build build --config Release --parallel
+
+# tests (headless Linux needs xvfb)
+ctest --test-dir build -C Release --output-on-failure
+xvfb-run -a ctest --test-dir build --output-on-failure
+
+# re-render docs/images after UI changes
+cmake -B build -DSP_BUILD_SCREENSHOTS=ON && cmake --build build --target SuperPatternScreenshots
+xvfb-run -a ./build/SuperPatternScreenshots docs/images
+
+# macOS: build + install plugins for the user
+./build_mac.sh
+```
+
+Artefacts: `build/SuperPattern_artefacts/Release/{AU,VST3,Standalone}`.
+
+## Layout
+
+- `Source/PluginProcessor.*`: transport (clock / host / internal), rack slots, MIDI ports, state XML, project files and recent list.
+- `Source/Device.h`: `sp::Device` base, `sp::Block`, device-type registry API.
+- `Source/DeviceRegistry.cpp` and `Source/UI/DeviceUIRegistry.cpp`: register new device types (engine and panel).
+- `Source/DrumSequencer.*` and `Source/UI/DrumSequencerUI.*`: the drum pattern device (10 lanes, 64 steps, 32 patterns, ties, flams).
+- `Source/PluginEditor.*`: toolbar + scrollable rack. `Source/UI/DeviceComponent.*`: generic device header and collapse.
+- `tests/EngineTests.cpp`: headless engine tests. `tools/RenderScreenshots.cpp`: doc screenshots.
+- `docs/`: user and developer docs. `README.md` is the landing page.
+
+## Rules that matter
+
+1. **Audio thread** (`processBlock`, `Device::render`, `processDue`): no allocation (beyond the pre-reserved vectors), no locks except `ScopedTryLock`, no UI, no file I/O. Anything the audio thread reads must be `std::atomic`.
+2. **Removing devices** goes through `removeDevice()` (slot cleared, then the graveyard frees it later). Never `delete` a device directly.
+3. **Device `typeID`s and XML attribute names are persisted** in user projects and host sessions. Don't rename them. Add new attributes with defaults and keep `loadState` backward-compatible. Version-1 migration must keep working (there is a test).
+4. **Project files exclude routing** (MIDI ports, To host). Host state includes it.
+5. Note names use **middle C = C3 (60)** everywhere (display and parsing).
+6. UI callbacks that destroy their own component (e.g. remove device) must be deferred (`MessageManager::callAsync` + `SafePointer`).
+7. Keep the UI original. Don't copy the look of commercial products.
+8. Code style: JUCE style (4 spaces, a space before `(` in calls, braces on their own line, `juce::` prefixes).
+
+## When changing things
+
+- Engine change: add or adjust a test in `tests/EngineTests.cpp`, then run ctest.
+- UI change: re-render the screenshots, and update `docs/USER_GUIDE.md` and `README.md` if a control changed.
+- Every user-visible change goes into `CHANGELOG.md`.
+- Release: bump `project(... VERSION x.y.z)` in `CMakeLists.txt`, add a CHANGELOG section, then tag `vx.y.z`. CI builds, tests and publishes the GitHub Release (`.github/workflows/build.yml`). Tag and CMake version must match.
+
+## Platform notes
+
+- macOS: AU + VST3 + Standalone, universal binary in CI, ad-hoc signed and not notarized.
+- Windows: no virtual MIDI ports (`MidiOutput::createNewDevice` returns null). Users need loopMIDI.
+- Linux: ALSA virtual port works. Tests need an X display (`xvfb-run`).

@@ -1,0 +1,192 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JUCE_TAG: 8.0.9
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-14
+            cmake_args: -G Ninja -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+          - name: Windows
+            os: windows-2022
+            cmake_args: -G "Visual Studio 17 2022" -A x64
+          - name: Linux
+            os: ubuntu-22.04
+            cmake_args: -G Ninja
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(sed -nE 's/^project\(SuperPattern VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "SuperPattern $VERSION"
+
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxext-dev libxrandr-dev \
+            libxinerama-dev libxcursor-dev libxcomposite-dev libfreetype6-dev libfontconfig1-dev \
+            libgl1-mesa-dev xvfb
+
+      - name: macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Checkout JUCE ${{ env.JUCE_TAG }}
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_TAG }}
+          path: deps/JUCE
+
+      - name: Configure
+        shell: bash
+        run: >
+          cmake -B build ${{ matrix.cmake_args }}
+          -DJUCE_PATH="${GITHUB_WORKSPACE}/deps/JUCE"
+          -DCMAKE_BUILD_TYPE=Release
+          -DSP_COPY_PLUGINS=OFF
+          -DSP_BUILD_TESTS=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a ctest --test-dir build -C Release --output-on-failure
+          else
+            ctest --test-dir build -C Release --output-on-failure
+          fi
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -e
+          V=${{ steps.version.outputs.version }}
+          A=build/SuperPattern_artefacts/Release
+          P=SuperPattern-$V-macOS
+          mkdir -p dist/$P
+          cp -R "$A/AU/SuperPattern.component" "$A/VST3/SuperPattern.vst3" "$A/Standalone/SuperPattern.app" dist/$P/
+          for b in dist/$P/*; do codesign --force --deep --sign - "$b"; done
+          cp README.md LICENSE CHANGELOG.md docs/PLATFORMS.md dist/$P/
+          cd dist && ditto -c -k --keepParent $P $P.zip
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $V = "${{ steps.version.outputs.version }}"
+          $A = "build/SuperPattern_artefacts/Release"
+          $P = "SuperPattern-$V-Windows"
+          New-Item -ItemType Directory -Force -Path "dist/$P" | Out-Null
+          Copy-Item -Recurse "$A/VST3/SuperPattern.vst3" "dist/$P/"
+          Copy-Item "$A/Standalone/SuperPattern.exe" "dist/$P/"
+          Copy-Item README.md, LICENSE, CHANGELOG.md, docs/PLATFORMS.md "dist/$P/"
+          Compress-Archive -Path "dist/$P" -DestinationPath "dist/$P.zip"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -e
+          V=${{ steps.version.outputs.version }}
+          A=build/SuperPattern_artefacts/Release
+          P=SuperPattern-$V-Linux
+          mkdir -p dist/$P
+          cp -R "$A/VST3/SuperPattern.vst3" dist/$P/
+          cp "$A/Standalone/SuperPattern" dist/$P/
+          cp README.md LICENSE CHANGELOG.md docs/PLATFORMS.md dist/$P/
+          tar -C dist -czf dist/$P.tar.gz $P
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperPattern-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag matches CMake version
+        id: check
+        run: |
+          VERSION=$(sed -nE 's/^project\(SuperPattern VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          TAG=${GITHUB_REF_NAME#v}
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "::error::Tag v$TAG does not match CMakeLists.txt version $VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes
+        run: |
+          V=${{ steps.check.outputs.version }}
+          # Section of CHANGELOG.md for this version
+          awk -v v="$V" '$0 ~ "^## \\[" v "\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          cat >> notes.md <<'EOF'
+
+          ---
+
+          ### Downloads
+
+          | Platform | File |
+          |---|---|
+          | macOS 11+ (Apple Silicon & Intel), AU / VST3 / Standalone | `SuperPattern-*-macOS.zip` |
+          | Windows 10/11 x64, VST3 / Standalone | `SuperPattern-*-Windows.zip` |
+          | Linux x86-64, VST3 / Standalone | `SuperPattern-*-Linux.tar.gz` |
+
+          Installation and MIDI routing for each OS: [docs/PLATFORMS.md](https://github.com/OmidID/SupperPattern/blob/main/docs/PLATFORMS.md)
+          MPC Beats setup: [docs/MPC_BEATS.md](https://github.com/OmidID/SupperPattern/blob/main/docs/MPC_BEATS.md)
+
+          > macOS builds are not notarized. After copying, run
+          > `xattr -dr com.apple.quarantine <path to SuperPattern.component / .vst3 / .app>`.
+          EOF
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: SuperPattern ${{ steps.check.outputs.version }}
+          body_path: notes.md
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
+          fail_on_unmatched_files: true

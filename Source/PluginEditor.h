@@ -10,6 +10,9 @@ public:
     explicit SuperPatternEditor (SuperPatternProcessor&);
     ~SuperPatternEditor() override;
 
+    /** Refresh everything now (normally done by the 30 Hz timer). */
+    void refreshNow() { timerCallback(); }
+
     void paint (juce::Graphics&) override;
     void resized() override;
 

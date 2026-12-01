@@ -1,88 +1,195 @@
+<div align="center">
+
 # SuperPattern
 
-A MIDI-only drum pattern step sequencer plugin (AU / VST3 / Standalone).
-It makes no sound itself; it plays any instrument you route it to.
+**A rack of MIDI pattern sequencers that can play any instrument.**
 
-![screenshot](docs/screenshot.png)
+SuperPattern makes no sound of its own. You program patterns, and it sends them as MIDI notes to any instrument, drum kit or synth in your DAW, MPC Beats, or hardware.
 
-## The rack
+[![Build](https://github.com/OmidID/SupperPattern/actions/workflows/build.yml/badge.svg)](https://github.com/OmidID/SupperPattern/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/OmidID/SupperPattern?include_prereleases)](https://github.com/OmidID/SupperPattern/releases)
+![Formats](https://img.shields.io/badge/formats-AU%20%7C%20VST3%20%7C%20Standalone-4fd1c5)
+![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-ffb454)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-SuperPattern starts as an empty rack. Click **+ ADD DEVICE** to add devices. Each new device goes to the bottom and is named *Pattern 1*, *Pattern 2*, and so on. Double-click a name to rename it.
+![SuperPattern main window](docs/images/main.png)
 
-Every device has a header with these controls:
+</div>
 
-- **▼ / ▶** collapses the device to a single line or expands it again. A collapsed device shows its pattern, length, resolution and a mini step view. Double-clicking the header also toggles it.
-- **CH**: the MIDI channel this device plays on.
-- **RUN** runs only this device while the transport is stopped. It lights whenever the device is playing.
-- **BYPASS** turns the device completely off.
-- **▲ ▼** moves the device up or down, and **✕** removes it.
+---
 
-### Toolbar
+## Contents
 
-- **PROJECT ▾**: New, Open…, Save, Save as…, and a list of the **20 most recent projects**. Projects are `.superpattern` files and hold the rack, the patterns, the BPM and the preview settings. The current project name appears next to the button.
-  The host also saves the whole rack with its own project, so reopening an MPC project brings back its rack without opening any file. The link to the `.superpattern` file is saved too.
+- [Why SuperPattern](#why-superpattern)
+- [Features](#features)
+- [Download & install](#download--install)
+- [Quick start](#quick-start)
+- [Using it with MPC Beats](#using-it-with-mpc-beats)
+- [Documentation](#documentation)
+- [Building from source](#building-from-source)
+- [Platform support](#platform-support)
+- [Roadmap](#roadmap)
+- [License](#license)
 
-- **PLAY ALL / STOP ALL** start or stop every device together. STOP ALL also stops devices that were started with RUN.
-- **SYNC**, when on, follows MIDI clock (SYNC IN) or the host. When off, the plugin uses its own **BPM** and the PLAY / STOP buttons.
-- **MIDI OUT**, **SYNC IN** and **To host** set the routing (see below).
-- **Collapse all** and **Expand all** fold or unfold every device.
-- **⚙ Settings** turns note preview on or off. There are two previews: one plays the note when you click a Select button, the other when the Note value changes.
+---
 
-## Drum Pattern Sequencer (device)
+## Why SuperPattern
 
-- 10 lanes (**Select**). Each lane has its own note. The device has one MIDI channel.
-  You can type a note name such as `A4`, `C#3` or `Bb2` (middle C = C3) or a number into **Note**.
-- 1–64 steps per pattern, edited in pages of 16 (**Edit Steps**).
-- 32 patterns: banks **A–D** × patterns **1–8**. While playing, a pattern change happens on the next bar.
+Classic drum-machine step sequencers are fast and fun, but they are usually tied to the drum sounds that come with them. SuperPattern is only the sequencer. It sends MIDI, so the same quick workflow can drive a kick from one plugin, a bass from another and chords from a hardware synth, all from one window and in sync.
+
+## Features
+
+### The rack
+- **Starts empty.** **+ ADD DEVICE** adds devices, and each new one goes to the bottom. You can have up to 32.
+- New devices are named *Pattern 1*, *Pattern 2*, and so on. **Double-click a name to rename it.**
+- **Collapse / expand** each device (▼ / ▶, or double-click the header). A collapsed device takes a single line and shows its pattern, length, resolution and a **live mini step view**.
+- **Move** devices up and down, or **remove** them.
+- **Collapse all / Expand all** buttons.
+- The rack is built for **more device types**. The Drum Pattern Sequencer is the first one (see [Architecture](docs/ARCHITECTURE.md)).
+
+### Per device
+| Control | What it does |
+|---|---|
+| **CH** | MIDI channel (1–16) that the device plays on |
+| **RUN** | Runs only this device while the main transport is stopped. It lights whenever the device is playing. |
+| **BYPASS** | Turns the device off completely, so it sends nothing |
+| Colour strip | Green while playing, red when bypassed |
+
+### Drum Pattern Sequencer
+![Steps, long notes and flams](docs/images/steps-tie-flam.png)
+
+- **10 lanes.** Use the **Select** row to pick a lane. Each lane has its own **note**: type `A4`, `C#3`, `Bb2` or `36`, or use **+ / −**.
+- **Note preview** plays a lane's note when you click its Select button or change its note. Each preview can be turned off in ⚙ Settings.
+- **1–64 steps** per pattern, edited in pages of 16 (**Edit Steps**). Steps past the pattern length are kept.
+- **32 patterns per device**: banks **A–D** × **1–8**. While playing, a pattern change waits for the **next bar**, and the waiting pattern blinks.
 - **Resolution** from 1/2 to 1/128, including triplets.
-- **Dynamic** sets three velocity levels: Hard, Medium and Soft, each with its own velocity value. Shift-click enters Hard, Option-click enters Soft, and click-drag paints steps.
-- **Tie** makes long notes. Turn on Tie, click a step and drag to the right: those steps become one note. Click a long note to remove it. Holding Cmd while dragging does the same without the button. The note lasts for all tied steps; **Gate** shortens only the last one.
-- **Shuffle**, **Flam** (with flam time) and **Gate**.
-- The **Edit…** menu has copy, paste, clear, shift, randomize and alter. **Save .mid** and **Drag MIDI** export the current pattern.
+- **Dynamic** (velocity) has three levels: Hard, Medium and Soft, and you can set the velocity value of each. Click to enter a step with the selected level, **Shift-click** for Hard, **Option/Alt-click** for Soft, and **drag** to paint several steps.
+- **Tie (long notes)**: turn on **Tie** (or hold **Cmd/Ctrl**), click a step and drag to the right. Those steps become **one long note**. Click a long note to remove it.
+- **Flam**: turn on Flam to add a flam to new steps, or click the small dot above any step. **Flam time** is set in ms.
+- **Shuffle** is set per pattern, with an amount knob.
+- **Gate** sets the note length as a percentage of a step. On long notes, only the last step is shortened.
+- **Pattern** button mutes playback while the sequencer keeps running.
+- **Edit… menu**: copy, paste, clear, shift left/right, randomize and alter, for the whole pattern or only the selected lane. *Alter* moves notes around but keeps long notes in one piece.
+- **Save .mid / Drag MIDI**: export the current pattern as a MIDI file, or drag it straight into your DAW.
 
-## Adding a new device type
+### Transport & sync
+![Toolbar](docs/images/toolbar.png)
 
-1. Engine: subclass `sp::Device` (`Source/Device.h`) and implement `render()`, plus `saveState()` / `loadState()`.
-2. Panel: subclass `sp::ui::DeviceBody` (`Source/UI/DeviceComponent.h`).
-3. Register the engine in `Source/DeviceRegistry.cpp` and the panel in `Source/UI/DeviceUIRegistry.cpp`.
+- **PLAY ALL / STOP ALL** start or stop every device together. STOP ALL also stops devices started with RUN.
+- **SYNC** follows **MIDI clock** (Start / Stop / Continue / Song Position / tempo) from any MIDI port, or the host transport. Turn it off to use SuperPattern's own **BPM** and the PLAY / STOP buttons.
+- Works with hosts that **don't tell plugins when they play**, such as MPC Beats, through MIDI clock or by watching the song position.
+- The status shows what is driving playback (MIDI clock, host or internal), the tempo, and how many devices are playing.
 
-The generic header (name, channel, run, bypass, collapse), the transport, the MIDI outputs and save/load are shared by all device types.
-See `DrumSequencer` and `DrumSequencerUI` for a complete example.
+### MIDI routing
+- **MIDI OUT**: send to any MIDI port, for example the macOS **IAC Driver**, **loopMIDI** on Windows, or hardware.
+- **Virtual port** `SuperPattern Out` (macOS and Linux). It is created automatically, so other apps can pick it as an input.
+- **To host**: also send notes on the plugin's own MIDI output, for hosts that route plugin MIDI.
+- **SYNC IN**: the port to take MIDI clock from.
 
-## MIDI output
+### Projects
+- **PROJECT ▾** menu: New, Open…, Save, Save as…, and a list of the **20 most recent projects**.
+- Projects are `.superpattern` files (XML), so they are easy to back up, share or version.
+- When used as a plugin, the **host also saves the whole rack inside its own project**. Reopening a song brings everything back without opening any file.
+- Old SuperPattern 0.x sessions are converted automatically.
 
-Choose where the notes go with **MIDI OUT**:
+<details>
+<summary><b>More screenshots</b></summary>
 
-- **IAC Driver Bus** (recommended on macOS, and the right choice for MPC Beats). This is a system MIDI port, so every app sees it.
-- **SuperPattern Out (virtual)**: the plugin's own port. Some hosts, MPC Beats included, cannot see ports created inside their own process.
-- **Also to host**: the plugin's own MIDI output. In MPC this always goes to the *selected* track, so keep it off there.
+**All devices collapsed** (one line each, with a live mini step view)
 
-## Build (macOS, Apple Silicon)
+![Collapsed rack](docs/images/collapsed.png)
+
+**Empty rack**
+
+![Empty rack](docs/images/empty-rack.png)
+
+</details>
+
+---
+
+## Download & install
+
+Get the latest build from the **[Releases page](https://github.com/OmidID/SupperPattern/releases)**.
+
+| Platform | Download | Contents |
+|---|---|---|
+| macOS 11+ (Apple Silicon & Intel) | `SuperPattern-x.y.z-macOS.zip` | `SuperPattern.component` (AU), `SuperPattern.vst3`, `SuperPattern.app` |
+| Windows 10/11 (64-bit) | `SuperPattern-x.y.z-Windows.zip` | `SuperPattern.vst3`, `SuperPattern.exe` |
+| Linux x86-64 | `SuperPattern-x.y.z-Linux.tar.gz` | `SuperPattern.vst3`, `SuperPattern` (standalone) |
+
+Install folders, first-run steps (including how to open the unsigned macOS build) and MIDI routing for each OS are in **[docs/PLATFORMS.md](docs/PLATFORMS.md)**.
+
+## Quick start
+
+1. **Load SuperPattern** in your host (as an instrument, AU or VST3), or open the **standalone app**.
+2. Click **+ ADD DEVICE → Drum Pattern Sequencer**.
+3. Set **MIDI OUT** to where your instrument listens: a virtual port (IAC / loopMIDI), hardware, or **To host**.
+4. Pick a **CH**annel and make your instrument track listen to that port and channel.
+5. Click some steps and press **PLAY ALL**, or press Play in your host with **SYNC** on.
+
+The [User Guide](docs/USER_GUIDE.md) explains every control.
+
+## Using it with MPC Beats
+
+MPC Beats can't route a plugin's MIDI output to another track, and it doesn't tell plugins when it is playing. SuperPattern works around both with the macOS **IAC Driver** (or **loopMIDI** on Windows) and **MIDI clock**:
+
+1. Turn on the IAC bus (Audio MIDI Setup → MIDI Studio → IAC Driver → *Device is online*).
+2. In MPC Beats, open **Preferences → MIDI/Sync**:
+   - next to *IAC Driver Bus 1* under **Input Ports**, turn **GLOBAL** off and **TRACK** on,
+   - under **Output Ports**, turn **SYNC** on for *IAC Driver Bus 1*,
+   - set **Sync Output** to **MIDI Clock**.
+3. In SuperPattern, set **MIDI OUT** and **SYNC IN** to *IAC Driver Bus 1* and turn **To host** off.
+4. On each instrument track, set **Input Port** to *IAC Driver Bus 1*, set **Input Ch** to the device's channel, and set **Monitor** to **Merge**.
+
+The step-by-step guide, with plugin vs standalone and troubleshooting, is in **[docs/MPC_BEATS.md](docs/MPC_BEATS.md)**.
+
+---
+
+## Documentation
+
+| Document | For |
+|---|---|
+| [User Guide](docs/USER_GUIDE.md) | Every control, shortcut and workflow |
+| [Platforms](docs/PLATFORMS.md) | Installing and routing MIDI on macOS, Windows and Linux |
+| [MPC Beats guide](docs/MPC_BEATS.md) | Setup, plugin vs standalone, troubleshooting |
+| [Building](docs/BUILDING.md) | Compiling, tests, screenshots, releases |
+| [Architecture](docs/ARCHITECTURE.md) | How the code works and how to add a new device type |
+| [Changelog](CHANGELOG.md) | What changed in each version |
+| [Contributing](CONTRIBUTING.md) | How to send changes |
+
+## Building from source
 
 ```bash
-brew install cmake        # if needed (Xcode / command line tools required)
-./build_mac.sh
+git clone https://github.com/OmidID/SupperPattern.git
+cd SupperPattern
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
 ```
 
-The build downloads JUCE 8 automatically and installs the plugins to
-`~/Library/Audio/Plug-Ins/{VST3,Components}`.
+On macOS, `./build_mac.sh` does the same and installs the plugins. JUCE 8 is downloaded automatically. See [docs/BUILDING.md](docs/BUILDING.md) for requirements, tests and options.
 
-## Using it in MPC Beats
+## Platform support
 
-1. **Enable the IAC bus (once):** open *Audio MIDI Setup* → *Window → Show MIDI Studio*, double-click **IAC Driver**, tick **Device is online** and apply. Restart MPC Beats.
-2. In MPC Beats go to **Preferences → MIDI/Sync**. Next to **IAC Driver Bus 1**, turn **GLOBAL** off and **TRACK** on.
-3. MPC Beats does not tell plugins when it plays, so SuperPattern follows **MIDI clock**. In the same Preferences page:
-   - next to *IAC Driver Bus 1* under **Output Ports**, turn **SYNC** on,
-   - set **Sync Send → Sync Output** to **MIDI Clock**.
-4. Load **SuperPattern** on a plugin track. Set **MIDI OUT** and **SYNC IN** to *IAC Driver Bus 1*, and turn **To host** off.
-5. On each instrument track:
-   - set **Input Port** to *IAC Driver Bus 1*,
-   - set **Input Ch** to the channel of the lanes that should play it (for example, 10 for drums and 2 for bass),
-   - set **Monitor** to **MERGE** so the track receives even when it is not selected.
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| AU | ✅ | — | — |
+| VST3 | ✅ | ✅ | ✅ |
+| Standalone app | ✅ | ✅ | ✅ |
+| Built-in virtual MIDI port | ✅ | ❌ (use loopMIDI) | ✅ (ALSA) |
+| MIDI clock sync | ✅ | ✅ | ✅ |
+| Tested by hand | ✅ MPC Beats, macOS | builds in CI | builds and tests in CI |
 
-To send different lanes to different instruments, give each lane its own MIDI channel. You can also load several SuperPattern instances, each on its own channel.
+## Roadmap
+
+- More device types (the architecture is ready for them)
+- Per-lane mute / solo and per-lane velocity curves
+- Pattern chaining / song mode
+- Keyboard shortcuts
+
+Ideas and bug reports are welcome in [Issues](https://github.com/OmidID/SupperPattern/issues).
 
 ## License
 
-This project uses [JUCE](https://juce.com). JUCE 8 is available under AGPLv3 or a commercial license.
-If you publish this source openly, release it under AGPLv3, or get a JUCE license.
+SuperPattern is free software under the **GNU Affero General Public License v3.0**. See [LICENSE](LICENSE).
+
+It is built with [JUCE](https://juce.com), which is used here under JUCE's AGPLv3 option. VST is a trademark of Steinberg Media Technologies GmbH. Audio Units is a trademark of Apple Inc. MPC is a trademark of inMusic Brands. SuperPattern is not affiliated with any of them.

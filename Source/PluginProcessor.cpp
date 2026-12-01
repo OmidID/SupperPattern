@@ -438,6 +438,10 @@ void SuperPatternProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 namespace
 {
     // App-wide settings shared by every SuperPattern instance (recent projects).
+    // macOS:   ~/Library/Application Support/SuperPattern/SuperPattern.settings
+    // Windows: %APPDATA%\SuperPattern\SuperPattern.settings
+    // Linux:   ~/.config/SuperPattern/SuperPattern.settings
+    // The environment variable SUPERPATTERN_SETTINGS_DIR overrides the folder (used by the tests).
     struct AppSettings
     {
         AppSettings()
@@ -447,10 +451,17 @@ namespace
             o.filenameSuffix      = ".settings";
             o.folderName          = "SuperPattern";
             o.osxLibrarySubFolder = "Application Support";
-            props.setStorageParameters (o);
+
+            auto file = o.getDefaultFile();
+            const auto overrideDir = juce::SystemStats::getEnvironmentVariable ("SUPERPATTERN_SETTINGS_DIR", {});
+            if (overrideDir.isNotEmpty())
+                file = juce::File (overrideDir).getChildFile ("SuperPattern.settings");
+
+            file.getParentDirectory().createDirectory();
+            settings = std::make_unique<juce::PropertiesFile> (file, o);
         }
-        juce::PropertiesFile& get() { return *props.getUserSettings(); }
-        juce::ApplicationProperties props;
+        juce::PropertiesFile& get() { return *settings; }
+        std::unique_ptr<juce::PropertiesFile> settings;
         juce::CriticalSection lock;
     };
 

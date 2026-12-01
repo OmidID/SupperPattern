@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds SuperPattern (AU + VST3 + Standalone) for Apple Silicon and installs
-# the plugins into ~/Library/Audio/Plug-Ins.
+# Builds SuperPattern (AU + VST3 + Standalone) for this Mac and installs the plugins
+# into ~/Library/Audio/Plug-Ins. Usage:  ./build_mac.sh [--test]
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -9,10 +9,17 @@ if ! command -v cmake >/dev/null; then
   exit 1
 fi
 
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64
+TESTS=OFF
+[[ "${1:-}" == "--test" ]] && TESTS=ON
+
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$(uname -m)" -DSP_BUILD_TESTS=$TESTS
 cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
 
-# Let macOS / hosts notice the new Audio Unit
+if [[ "$TESTS" == "ON" ]]; then
+  ctest --test-dir build -C Release --output-on-failure
+fi
+
+# Let macOS and hosts notice the new Audio Unit
 killall -9 AudioComponentRegistrar 2>/dev/null || true
 
 echo

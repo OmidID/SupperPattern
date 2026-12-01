@@ -525,11 +525,16 @@ void DrumSequencerBody::paintSummary (juce::Graphics& g, juce::Rectangle<int> ar
     {
         const int s = page * kPageSize + i;
         uint8_t lvl = Off;
+        bool tied = false;
         for (int l = 0; l < kLanes; ++l)
+        {
             lvl = juce::jmax (lvl, pat.steps[(size_t) l][(size_t) s].level.load());
+            tied = tied || pat.steps[(size_t) l][(size_t) s].tie.load();
+        }
 
         auto r = juce::Rectangle<float> (strip.getX() + i * w, strip.getY(), w - 3.0f, strip.getHeight());
-        juce::Colour c = lvl == Hard ? col::hard : lvl == Medium ? col::medium : lvl == Soft ? col::soft : col::stepOff;
+        juce::Colour c = lvl == Hard ? col::hard : lvl == Medium ? col::medium : lvl == Soft ? col::soft
+                       : tied ? col::accent.withAlpha (0.45f) : col::stepOff;
         if (s >= length) c = c.withMultipliedAlpha (0.3f);
         g.setColour (c);
         g.fillRoundedRectangle (r, 2.5f);
