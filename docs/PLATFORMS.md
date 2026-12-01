@@ -11,35 +11,37 @@ SuperPattern is cross-platform, built with JUCE.
 | Recommended loopback port | IAC Driver | loopMIDI | the built-in port, or ALSA/JACK |
 | Status | used daily with MPC Beats | built by CI, feedback welcome | built and tested by CI |
 
-Prebuilt downloads are on the [Releases page](https://github.com/OmidID/SupperPattern/releases). To build it yourself, see [BUILDING.md](BUILDING.md).
+Prebuilt downloads are on the [Releases page](https://github.com/Toranux/SupperPattern/releases). To build it yourself, see [BUILDING.md](BUILDING.md).
 
 ---
 
 ## macOS
 
 ### Install
-Unzip `SuperPattern-x.y.z-macOS.zip`, then copy:
+Open **`SuperPattern-x.y.z-macOS.pkg`** and follow the installer. It asks for your password and installs:
 
 | File | To |
 |---|---|
-| `SuperPattern.component` | `~/Library/Audio/Plug-Ins/Components/` |
-| `SuperPattern.vst3` | `~/Library/Audio/Plug-Ins/VST3/` |
+| `SuperPattern.component` (AU) | `/Library/Audio/Plug-Ins/Components/` |
+| `SuperPattern.vst3` | `/Library/Audio/Plug-Ins/VST3/` |
 | `SuperPattern.app` | `/Applications/` |
 
-(`~/Library` is hidden in Finder. Use **Go → Go to Folder…** and paste the path.)
+Click **Customize** in the installer to skip any of them. The installer is signed with a Developer ID and notarized by Apple, so macOS opens it without warnings.
 
-### First run (unsigned build)
-Release builds are **not notarized by Apple**, so macOS may block them as downloaded from the internet. Remove the quarantine flag once:
+Then rescan plugins in your host. Logic and GarageBand list it under **AU Instruments → Toranux → SuperPattern**.
+
+If you installed an older version by hand into `~/Library/Audio/Plug-Ins`, delete those copies so your host doesn't list SuperPattern twice.
+
+#### Manual install (zip)
+`SuperPattern-x.y.z-macOS.zip` has the same files. Copy them to the folders above, or to `~/Library/Audio/Plug-Ins/…` for your user only. (`~/Library` is hidden in Finder: use **Go → Go to Folder…**.)
+
+Releases up to 1.1.0 were **not notarized**. If macOS blocks one of those, remove the quarantine flag once:
 
 ```bash
 xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/Components/SuperPattern.component
 xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/SuperPattern.vst3
 xattr -dr com.apple.quarantine /Applications/SuperPattern.app
 ```
-
-Then rescan plugins in your host. For Audio Units you can also run `killall -9 AudioComponentRegistrar` and restart the host. Logic and GarageBand list it under **AU Instruments → OmidID → SuperPattern**.
-
-Building from source on your own Mac avoids this step (`./build_mac.sh`).
 
 ### MIDI routing
 - **IAC Driver** (recommended): Audio MIDI Setup → Window → Show MIDI Studio → IAC Driver → **Device is online**. SuperPattern picks *IAC Driver Bus 1* automatically for MIDI OUT and SYNC IN.

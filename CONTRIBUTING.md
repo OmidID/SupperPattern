@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/OmidID/SupperPattern/issues) and include:
+Open an [issue](https://github.com/Toranux/SupperPattern/issues) and include:
 
 - the SuperPattern version, OS and host (e.g. *1.0.0, macOS 15, MPC Beats 3.x, AU*)
 - plugin or standalone
