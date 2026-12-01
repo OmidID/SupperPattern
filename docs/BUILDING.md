@@ -131,3 +131,32 @@ The bundles are signed with the hardened runtime, the pkg is signed, notarized b
 Builds without these secrets (forks, pull requests from forks) still produce an unsigned pkg. Tag builds fail without them.
 
 Windows binaries are not code-signed.
+
+### Mac App Store build
+
+The App Store version is the **Standalone app with the AUv3 inside**, sandboxed (no AU v2 / VST3, macOS 12+). It needs the Xcode generator:
+
+```bash
+cmake -G Xcode -B build-appstore -DSP_APP_STORE=ON -DSP_COPY_PLUGINS=OFF
+cmake --build build-appstore --config Release --target SuperPattern_Standalone
+```
+
+`packaging/appstore/make_appstore.sh <build number> <out dir> [build|validate|upload]` builds it, signs the AUv3 and the app with the entitlements in `packaging/appstore/entitlements.plist` and the provisioning profiles, wraps it in a signed `.pkg` and, with `validate` or `upload`, sends it to App Store Connect (`xcrun altool`, API key). The environment variables it needs are listed at the top of the script.
+
+| Bundle | Bundle ID | Profile |
+|---|---|---|
+| App | `com.toranux.superpattern` | Mac App Store profile for that App ID |
+| AUv3 | `com.toranux.superpattern.superpatternAUv3` (named by JUCE) | Mac App Store profile for that App ID |
+
+In CI the **Mac App Store** job runs on `v*` tags and uploads the build (build number = workflow run number). A manual run of the workflow only validates. Submitting the build for review stays a manual step in App Store Connect.
+
+Extra secrets for this job (besides `MACOS_CERT_PASSWORD` and the `APPLE_API_*` key above):
+
+| Secret | Value |
+|---|---|
+| `MAS_CERT_APP_P12` | base64 of the **Apple Distribution** certificate + key (`.p12`, same password) |
+| `MAS_CERT_INSTALLER_P12` | base64 of the **Mac Installer Distribution** certificate + key |
+| `MAS_PROFILE_APP` | base64 of the app's Mac App Store provisioning profile |
+| `MAS_PROFILE_AUV3` | base64 of the AUv3's Mac App Store provisioning profile |
+
+Certificates and profiles expire after a year; renew them in the developer portal and update the secrets.

@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "DrumSequencer.h"
 #include "MelodySequencer.h"
+#include "SandboxAccess.h"
 #include <iostream>
 
 using namespace sp;
@@ -381,7 +382,29 @@ void testProjectFiles()
     q.newProject();
     CHECK (q.getDevices().empty());
     CHECK (q.getProjectFile() == juce::File());
+
+    // Recent projects keep a security-scoped bookmark on macOS (sandbox); forgetting removes it.
+    p.restoreRecentProjectAccess();
+    const juce::File newest (p.getRecentProjects()[0]);
+    p.forgetRecentProject (newest);
+    CHECK (! p.getRecentProjects().contains (newest.getFullPathName()));
     dir.deleteRecursively();
+}
+
+void testSandboxBookmarks()
+{
+    auto f = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("SuperPatternBookmark.superpattern");
+    f.replaceWithText ("<SuperPattern/>");
+    const auto bookmark = sandbox::createBookmark (f);
+   #if JUCE_MAC
+    CHECK (bookmark.isNotEmpty());
+    CHECK (sandbox::resolveBookmark (bookmark).getFullPathName() == f.getFullPathName());
+   #else
+    CHECK (bookmark.isEmpty());
+   #endif
+    CHECK (sandbox::resolveBookmark ("not a bookmark") == juce::File());
+    CHECK (sandbox::resolveBookmark ({}) == juce::File());
+    f.deleteFile();
 }
 
 void testMidiExport()
@@ -703,6 +726,7 @@ int main()
     testRackAndState();
     testVersion1Migration();
     testProjectFiles();
+    testSandboxBookmarks();
     testMidiExport();
     testMelodyRhythm();
     testMelodyTonalityAndRange();
