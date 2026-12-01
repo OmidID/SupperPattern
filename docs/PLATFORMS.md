@@ -11,7 +11,7 @@ SuperPattern is cross-platform, built with JUCE.
 | Recommended loopback port | IAC Driver | loopMIDI | the built-in port, or ALSA/JACK |
 | Status | used daily with MPC Beats | built by CI, feedback welcome | built and tested by CI |
 
-Prebuilt downloads are on the [Releases page](https://github.com/Toranux/SupperPattern/releases). To build it yourself, see [BUILDING.md](BUILDING.md).
+Prebuilt downloads are on the [Releases page](https://github.com/Toranux/SuperPattern/releases). To build it yourself, see [BUILDING.md](BUILDING.md).
 
 ---
 

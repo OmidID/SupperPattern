@@ -6,8 +6,10 @@
 
 SuperPattern makes no sound of its own. You program patterns, and it sends them as MIDI notes to any instrument, drum kit or synth in your DAW, MPC Beats, or hardware.
 
-[![Build](https://github.com/Toranux/SupperPattern/actions/workflows/build.yml/badge.svg)](https://github.com/Toranux/SupperPattern/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/Toranux/SupperPattern?include_prereleases)](https://github.com/Toranux/SupperPattern/releases)
+**Website: [superpattern.toranux.com](https://superpattern.toranux.com)**
+
+[![Build](https://github.com/Toranux/SuperPattern/actions/workflows/build.yml/badge.svg)](https://github.com/Toranux/SuperPattern/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/Toranux/SuperPattern?include_prereleases)](https://github.com/Toranux/SuperPattern/releases)
 ![Formats](https://img.shields.io/badge/formats-AU%20%7C%20VST3%20%7C%20Standalone-4fd1c5)
 ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-ffb454)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
@@ -134,7 +136,7 @@ For **bass lines, leads and arpeggios**. You don't place notes one by one. You s
 
 ## Download & install
 
-Get the latest build from the **[Releases page](https://github.com/Toranux/SupperPattern/releases)**.
+Get the latest build from the **[Releases page](https://github.com/Toranux/SuperPattern/releases)**.
 
 | Platform | Download | Contents |
 |---|---|---|
@@ -185,8 +187,8 @@ The step-by-step guide, with plugin vs standalone and troubleshooting, is in **[
 ## Building from source
 
 ```bash
-git clone https://github.com/Toranux/SupperPattern.git
-cd SupperPattern
+git clone https://github.com/Toranux/SuperPattern.git
+cd SuperPattern
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ```
@@ -211,7 +213,7 @@ On macOS, `./build_mac.sh` does the same and installs the plugins. JUCE 8 is dow
 - Pattern chaining / song mode
 - Keyboard shortcuts
 
-Ideas and bug reports are welcome in [Issues](https://github.com/Toranux/SupperPattern/issues).
+Ideas and bug reports are welcome in [Issues](https://github.com/Toranux/SuperPattern/issues).
 
 ## License
 

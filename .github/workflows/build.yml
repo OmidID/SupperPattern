@@ -216,8 +216,8 @@ jobs:
           | Windows 10/11 x64, VST3 / Standalone | `SuperPattern-*-Windows.zip` |
           | Linux x86-64, VST3 / Standalone | `SuperPattern-*-Linux.tar.gz` |
 
-          Installation and MIDI routing for each OS: [docs/PLATFORMS.md](https://github.com/Toranux/SupperPattern/blob/main/docs/PLATFORMS.md)
-          MPC Beats setup: [docs/MPC_BEATS.md](https://github.com/Toranux/SupperPattern/blob/main/docs/MPC_BEATS.md)
+          Installation and MIDI routing for each OS: [docs/PLATFORMS.md](https://github.com/Toranux/SuperPattern/blob/main/docs/PLATFORMS.md)
+          MPC Beats setup: [docs/MPC_BEATS.md](https://github.com/Toranux/SuperPattern/blob/main/docs/MPC_BEATS.md)
           EOF
 
       - uses: actions/download-artifact@v4

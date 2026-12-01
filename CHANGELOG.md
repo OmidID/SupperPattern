@@ -7,7 +7,8 @@ All notable changes to SuperPattern are listed here. The format follows [Keep a 
 ### macOS installer
 - New **`SuperPattern-x.y.z-macOS.pkg`** installer for AU, VST3 and the Standalone app (each optional). It installs into `/Library/Audio/Plug-Ins` and `/Applications`.
 - macOS builds are signed with a Developer ID and notarized by Apple, so the `xattr` quarantine step is no longer needed.
-- The project moved to [github.com/Toranux/SupperPattern](https://github.com/Toranux/SupperPattern). Plugin hosts now list SuperPattern under **Toranux** (was OmidID).
+- New website: [superpattern.toranux.com](https://superpattern.toranux.com).
+- The project moved to [github.com/Toranux/SuperPattern](https://github.com/Toranux/SuperPattern). Plugin hosts now list SuperPattern under **Toranux** (was OmidID).
 - macOS bundle ID is now `com.toranux.superpattern`. Saved projects, host sessions and plugin identity (AU/VST3 codes) are unchanged.
 
 ## [1.1.0] – 2026-12-01

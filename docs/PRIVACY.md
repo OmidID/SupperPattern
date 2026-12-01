@@ -12,4 +12,4 @@ SuperPattern does not collect, store or share any personal data.
 
 If this ever changes, this page will be updated before the change ships.
 
-Questions: open an issue at <https://github.com/Toranux/SupperPattern/issues>.
+Questions: open an issue at <https://github.com/Toranux/SuperPattern/issues>.
