@@ -285,6 +285,68 @@ int main (int argc, char** argv)
         }
     }
 
+    // 8. Timeline: drums, bass and lead arranged into a song, with two value lanes
+    {
+        SuperPatternProcessor p;
+        p.setOutputDevice ({});
+        p.setClockInput ({});
+        using timeline::Clip;
+
+        auto& drums = add (p, "Drums", 10);
+        hits (drums, 0, 0, { 0, 4, 8, 12 }, Hard);
+        hits (drums, 0, 1, { 4, 12 }, Hard);
+        hits (drums, 0, 2, { 2, 6, 10, 14 }, Medium);
+        hits (drums, 1, 0, { 0, 6, 8, 11 }, Hard);                 // B: busier groove
+        hits (drums, 1, 1, { 4, 12 }, Hard);
+        hits (drums, 1, 2, { 0, 2, 4, 6, 8, 10, 12, 14 }, Medium);
+        hits (drums, 8, 1, { 0, 2, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15 }, Medium);   // B1: fill
+        drums.patterns[8].length = 16;
+        Clip intro (0, 2), fill (8, 1), groove (1, 4), outro (0, 2);
+        intro.values[DrumSequencer::pVolume] = 80.0f;
+        groove.values[DrumSequencer::pVolume] = 110.0f;
+        outro.values[DrumSequencer::pVolume] = 70.0f;
+        intro.values[DrumSequencer::pGate] = 0.3f;
+        groove.values[DrumSequencer::pGate] = 0.6f;
+        drums.track.setClips ({ intro, fill, groove, fill, outro });
+        drums.track.shownLanes = { DrumSequencer::pVolume, DrumSequencer::pGate };
+        drums.collapsed = true;
+
+        auto& bass = addMelody (p, "Bass", 2);
+        bass.octave = 1;
+        bass.patterns[0].bars = 2;
+        bass.patterns[1].bars = 4;
+        bass.track.setClips ({ Clip (timeline::kRest, 2), Clip (0, 1), Clip (1, 1), Clip (0, 2) });
+        bass.collapsed = true;
+
+        auto& lead = addMelody (p, "Lead", 3);
+        lead.octave = 3;
+        lead.patterns[0].bars = 4;
+        Clip quiet (0, 1);
+        quiet.values[MelodySequencer::pVelocity] = 70.0f;
+        lead.track.setClips ({ Clip (timeline::kRest, 4), quiet, Clip (2, 1) });
+        lead.track.shownLanes = { MelodySequencer::pVelocity };
+        lead.collapsed = true;
+
+        p.timelineEnabled = true;
+        p.loopStart = 16.0;          // bars 5-8, three times, then on to the end
+        p.loopEnd = 32.0;
+        p.loopCount = 3;
+        p.endEnabled = true;
+        p.endPosition = 52.0;
+        p.timelineHeight = 330;
+        p.timelineZoom = 13.0f;
+        DemoHead head;
+        play (p, head, 42.5);       // second pass of the loop
+
+        std::unique_ptr<SuperPatternEditor> ed (static_cast<SuperPatternEditor*> (p.createEditor()));
+        ed->setSize (1240, 640);
+        ed->setVisible (true);
+        ed->refreshNow();
+        save (snapshot (*ed, ed->getLocalBounds(), scale), out.getChildFile ("timeline.png"));
+        if (auto* panel = findFirst<TimelinePanel> (*ed))
+            save (snapshot (*ed, areaOf (*ed, *panel), scale), out.getChildFile ("timeline-panel.png"));
+    }
+
     // 7. Empty rack
     {
         SuperPatternProcessor p;

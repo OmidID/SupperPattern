@@ -99,6 +99,16 @@ For **bass lines, leads and arpeggios**. You don't place notes one by one. You s
 
 ![Melody controls](docs/images/melody-controls.png)
 
+### Timeline (song mode)
+![Timeline](docs/images/timeline-panel.png)
+
+- Tick **Timeline** in the toolbar to arrange a song. A resizable panel at the bottom gets **one track per device**.
+- A track is a row of **pattern clips** (A1–D8, or Rest) with **repeats**. A clip is as long as its pattern, so when a pattern gets longer or shorter, the track follows.
+- Click **+** after a track to add the device's current pattern, drag a clip to move it, drag its right edge to repeat it, double-click to change the pattern.
+- **Value lanes** under a track change settings per clip: **MIDI volume (CC 7)** for every device, plus gate, velocity, shuffle, flam, swing, accent, glide, key, octave or mute.
+- **Loop section** with draggable start and end in the ruler: the song plays from bar 1, then loops that section **forever or N times** and goes on. An optional **END** marker stops the song. Follows MIDI clock, the host or PLAY ALL, and **HOST** fits the loop into the host's loop range.
+- **Drag the playhead** in the ruler to play from any bar, or to jump there while playing.
+
 ### Transport & sync
 ![Toolbar](docs/images/toolbar.png)
 
@@ -121,6 +131,10 @@ For **bass lines, leads and arpeggios**. You don't place notes one by one. You s
 
 <details>
 <summary><b>More screenshots</b></summary>
+
+**Timeline with the rack**
+
+![Timeline](docs/images/timeline.png)
 
 **All devices collapsed** (one line each, with a live mini step view)
 
@@ -210,7 +224,7 @@ On macOS, `./build_mac.sh` does the same and installs the plugins. JUCE 8 is dow
 
 - More device types (the architecture is ready for them)
 - Per-lane mute / solo and per-lane velocity curves
-- Pattern chaining / song mode
+- Ramps (gradual changes) in timeline value lanes
 - Keyboard shortcuts
 
 Ideas and bug reports are welcome in [Issues](https://github.com/Toranux/SuperPattern/issues).

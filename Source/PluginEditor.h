@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "UI/Theme.h"
 #include "UI/DeviceComponent.h"
+#include "UI/TimelinePanel.h"
 
 class SuperPatternEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -54,6 +55,7 @@ private:
     juce::ComboBox outBox, syncBox;
     juce::TextButton refreshBtn;
     juce::ToggleButton hostBtn { "To host" };
+    juce::ToggleButton timelineBtn { "Timeline" };
     juce::Label outLbl, syncLbl, bpmLbl, statusLbl;
     juce::StringArray outNames, syncNames;
 
@@ -63,8 +65,18 @@ private:
     std::vector<std::unique_ptr<sp::ui::DeviceComponent>> deviceComps;
     int seenRackVersion = -1;
 
+    // Timeline (bottom, resizable)
+    sp::ui::TimelinePanel timelinePanel;
+    bool timelineShown = false;
+    bool rememberSize = false;   // set once the editor has its restored size
+    void setTimelineShown (bool);
+    int timelineHeightFor (int wanted) const;
+
+    juce::TooltipWindow tooltipWindow { this, 700 };
+
     int blink = 0;
     static constexpr int toolbarHeight = 96;
+    static constexpr int minWidth = 1240, minHeight = 420;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SuperPatternEditor)
 };

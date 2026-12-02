@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <vector>
+#include "Timeline.h"
 
 namespace sp
 {
@@ -40,7 +41,11 @@ struct Block
 class Device
 {
 public:
-    explicit Device (juce::String typeIdentifier) : typeId (std::move (typeIdentifier)) {}
+    explicit Device (juce::String typeIdentifier) : typeId (std::move (typeIdentifier))
+    {
+        for (auto& a : automation)
+            a = timeline::kUnset;
+    }
     virtual ~Device() = default;
 
     const juce::String typeId;
@@ -90,6 +95,40 @@ public:
     bool   wasSoloRunning = false;
     double runOrigin = 0.0;
 
+    // ---- timeline (see Timeline.h) -------------------------------------------
+    timeline::Track track;
+
+    /** Patterns this device has (0 = it has none and cannot be arranged). */
+    virtual int numPatterns() const { return 0; }
+    /** Length of one pass of pattern p in quarter notes. Audio thread safe. */
+    virtual double patternBeats (int /*p*/) const { return 4.0; }
+    /** The pattern shown / played when the timeline is off. */
+    virtual int currentPattern() const { return 0; }
+    /** Audio thread: the timeline switched to pattern p (show it, drop any queued switch). */
+    virtual void followTimeline (int /*p*/) {}
+    /** Audio thread: play pattern p in [fromPpq, toPpq), with its first step at originPpq. */
+    virtual void renderPattern (int /*p*/, double /*fromPpq*/, double /*toPpq*/, double /*originPpq*/,
+                                const Block&, juce::MidiBuffer&) {}
+    /** Parameters a clip can change. Index 0 is always timeline::volumeParam(). */
+    virtual const std::vector<timeline::Param>& getParams() const;
+
+    double clipBeats (int clip, double barBeats) const;   // one clip, repeats included
+    double trackBeats (double barBeats) const;            // the whole track
+    /** Audio thread: render this block from the track (falls back to render() if it is empty). */
+    void renderTimeline (const Block&, juce::MidiBuffer&, const timeline::Song&);
+    /** Audio thread: forget the values set by the timeline (the device's own values apply). */
+    void clearAutomation();
+    /** Audio thread, when the transport stops: back to the device's own values, and the
+        channel volume back to the MIDI default (100) if the timeline changed it. */
+    void resetTimeline (juce::MidiBuffer&);
+
+    /** A parameter value: the one from the playing clip if it sets one, otherwise `own`. */
+    float automated (int param, float own) const
+    {
+        const float v = automation[(size_t) param].load();
+        return timeline::isSet (v) ? v : own;
+    }
+
     // ---- state ---------------------------------------------------------------
     virtual void saveState (juce::XmlElement& e) const
     {
@@ -98,6 +137,7 @@ public:
         e.setAttribute ("channel", channel.load());
         e.setAttribute ("bypass", bypass.load());
         e.setAttribute ("collapsed", collapsed);
+        saveTrack (e);
     }
 
     virtual void loadState (const juce::XmlElement& e)
@@ -106,6 +146,7 @@ public:
         channel   = juce::jlimit (1, 16, e.getIntAttribute ("channel", channel.load()));
         bypass    = e.getBoolAttribute ("bypass", false);
         collapsed = e.getBoolAttribute ("collapsed", false);
+        loadTrack (e);
     }
 
 protected:
@@ -122,6 +163,12 @@ protected:
     double sampleRate = 44100.0;
 
 private:
+    void saveTrack (juce::XmlElement&) const;
+    void loadTrack (const juce::XmlElement&);
+
+    std::array<std::atomic<float>, timeline::kMaxParams> automation {};
+    int sentVolume = -1;   // audio thread: last CC 7 value sent by the timeline
+
     struct Scheduled { juce::int64 at; juce::MidiMessage msg; };
     std::vector<Scheduled> pending;
 };

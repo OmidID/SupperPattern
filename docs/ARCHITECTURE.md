@@ -10,7 +10,10 @@ Source/
 ├── Device.h                  sp::Device base class, sp::Block timing info, device-type registry API
 ├── DeviceRegistry.cpp        List of device types (engine side)
 ├── DrumSequencer.{h,cpp}     The Drum Pattern Sequencer device (patterns, ties, flams, export)
-├── PluginEditor.{h,cpp}      Main window: toolbar, project menu, scrollable rack
+├── MelodySequencer.{h,cpp}   The Melody Pattern Sequencer device
+├── Timeline.{h,cpp}          Song mode: per-device tracks of pattern clips and clip values
+├── StandaloneApp.cpp         Standalone app with a native OS window (replaces JUCE's default app)
+├── PluginEditor.{h,cpp}      Main window: toolbar, project menu, scrollable rack, timeline panel
 └── UI/
     ├── Theme.{h,cpp}             Colours, LookAndFeel, small helpers
     ├── DeviceComponent.{h,cpp}   Generic rack unit: header (collapse, name, CH, RUN, BYPASS, move, remove) + body
@@ -51,11 +54,25 @@ Each device then gets a `sp::Block` (`fromPpq … toPpq`, `blockStartPpq`, sampl
 
 Note-offs and delayed flam hits are queued per device (`Device::schedule`) in absolute samples and emitted by `Device::processDue`. When a device stops, `Device::stopped()` sends its pending note-offs.
 
+## Timeline
+
+With **Timeline** on, the processor renders each device through `Device::renderTimeline()` instead of `render()`:
+
+- Every device owns a `timeline::Track`: up to 256 clips (`pattern`, `repeats`, one value per parameter) in fixed arrays of atomics. The UI edits a copy (`getClips()` / `setClips()`); `setClips` writes the entries before the count.
+- A clip's length is `patternBeats (pattern) × repeats` (a Rest clip uses the bar length), computed on every block, so clips follow pattern length changes.
+- The song length is the longest track. `timeline::Song::place (t)` maps a transport position to a song position: linear up to the loop end, then back to the loop start for `loopCount` passes (0 = forever), then linear again; past the end marker it reports `ended`. It also says how long the mapping stays linear. `timeOf (pos, pass)` is its inverse, and `passesWithin (beats)` gives the passes that fit when the host reports a loop range (`hostLoopEnd`; used by `currentSong()` when `fitToHost` is on).
+- Song time = transport time + `songOffset` (audio thread). At transport start the offset puts the song at `cuePosition`; a `seekRequest` from the UI moves it while playing, keeping the position within the bar so the grid stays on the clock. Devices are rendered in song time.
+- At the end marker, PLAY ALL is switched off; with MIDI clock or the host the devices are just silent. When the transport stops, `Device::resetTimeline` clears the values and sends CC 7 = 100 if the timeline changed the volume.
+- `renderTimeline` cuts the block into half-open segments at clip boundaries, loop jumps and the end, and calls `renderPattern (p, from, to, originPpq)` for each. `originPpq` is the transport time of the clip's first step, so a clip starts at its pattern's first step (and resumes mid-pattern when a loop starts inside it). After its last clip a track keeps playing that clip.
+- Clip values go into `Device::automation[]` at each segment; devices read their settings through `automated (param, ownValue)`. Volume (parameter 0) is sent as CC 7 when it changes. Turning the timeline off clears the values.
+- A device takes part by overriding `numPatterns`, `patternBeats`, `currentPattern`, `followTimeline`, `renderPattern` and `getParams` (parameter ids are stored in projects).
+
 ## State and files
 
 - Host state (`getStateInformation`) is XML: `<SuperPattern version="2" …>` with one `<Device type="…">` child per device, in display order. Each device writes its own attributes and children (`saveState` / `loadState`).
 - Project files (`*.superpattern`) contain the same XML **without** machine-specific routing (MIDI ports, To host). The host state also keeps a link to the project file.
 - Version 1 sessions (one sequencer on the root element) are converted into one Drum Pattern Sequencer.
+- A device's timeline is a `<Track lanes="gate,mute">` child with `<Clip pattern="0" repeats="2" gate="0.5"/>` entries (`pattern="-1"` is a rest). Root attributes: `timeline`, `timelineLoop`, `loopStart`, `loopEnd`, `loopCount`, `timelineEnd`, `endPosition` (beats; `-1` = the end of the song), `fitToHost`, `timelineHeight`, `timelineZoom`; the host state also stores `editorWidth` / `editorHeight`.
 - Drum patterns are stored as strings per lane: `lN` holds levels (`0`–`3`), `fN` flams, and `tN` ties, with 64 characters each.
 - The recent-projects list (max 20) is kept in an app-wide `PropertiesFile` (see [PLATFORMS.md](PLATFORMS.md#where-settings-live)). The `SUPERPATTERN_SETTINGS_DIR` environment variable overrides its folder.
 
@@ -118,6 +135,8 @@ public:
 ```
 
 Rules for `render()`: it runs on the **audio thread**. Don't allocate, lock, or touch UI there. Read your parameters from atomics, and use `schedule()` for anything that happens later (note-offs).
+
+To take part in the [timeline](#timeline), also override the timeline functions listed there. A device that doesn't (`numPatterns() == 0`) gets no track and plays as usual.
 
 ### 2. Register the engine: `Source/DeviceRegistry.cpp`
 
