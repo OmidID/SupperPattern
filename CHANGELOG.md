@@ -2,6 +2,27 @@
 
 All notable changes to SuperPattern are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] – 2026-12-02
+
+### Timeline (song mode)
+- New **Timeline** checkbox in the toolbar. It opens a panel at the bottom of the window with one track per device, and the tracks choose which pattern each device plays while the transport runs.
+- A track is a row of clips: a pattern (A1–D8) or a Rest bar, repeated 1–64 times. Clips are as long as their pattern, so when a pattern's length changes, its clips and everything after them move.
+- Add the current pattern with the **+** slot, move clips by dragging, drag the right edge for repeats, double-click or right-click to change the pattern, duplicate, insert or delete. Delete, Cmd/Ctrl+D and the arrow keys work on the selected clip.
+- **Value lanes** per track change settings per clip: MIDI volume (CC 7) on every device; gate, velocity, shuffle, flam time and mute on drums; gate, velocity, accent, swing, glide, key, octave and mute on melodies.
+- **Loop section**: drag its start and end in the ruler (snaps to bars, Shift for beats, drag the band to move it). The song plays from bar 1, and at the loop end it jumps back to the loop start. **REPEAT** plays the loop forever or a set number of times, then the song goes on past it.
+- **END** marker: with PLAY ALL the transport stops at the red flag; following MIDI clock or the host, the devices are silent from there until it stops. Without it, tracks hold their last clip after the song.
+- On stop, the devices go back to their own settings and the MIDI volume (CC 7) back to 100 if a Volume lane changed it.
+- **HOST**: when the host plays a loop (cycle) range, the loop section plays as many times as fit before the host loops back (REPEAT stays the maximum). The host's loop end is shown in the ruler. Turn it off to ignore the host.
+- **Move the playhead**: click or drag in the ruler. Stopped, play starts there next time (with PLAY ALL, MIDI clock or the host); playing, the song jumps there and stays in time. Double-click the ruler to go back to bar 1.
+- Playhead with the current loop pass, **FOLLOW**, zoom (−, +, FIT, Cmd/Ctrl + wheel) and a drag grip to resize the panel.
+- **RUN** on a device while the transport is stopped plays its selected pattern, not its track, so you can work on a pattern without playing the song.
+- When the timeline is turned on, empty tracks start with the device's current pattern. The timeline is saved in projects and host sessions.
+
+### Window
+- The standalone app now uses the operating system's own window: resize from any edge, maximise and full screen from the title bar. Its audio / MIDI device settings moved to **⚙ Settings**.
+- The window size is remembered (standalone and plugin), and the largest size is no longer limited to 2600 × 2000.
+- Tooltips are now shown when you hover over a control.
+
 ## [1.1.1] – 2026-12-01
 
 ### App icon

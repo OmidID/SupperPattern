@@ -57,6 +57,9 @@ class DrumSequencer : public Device
 public:
     static constexpr const char* typeID = "drum-pattern";
 
+    // Timeline parameters (indices into getParams())
+    enum Param { pVolume = 0, pGate, pVelocity, pShuffle, pFlam, pMute };
+
     DrumSequencer();
 
     std::array<drum::Pattern, drum::kPatterns> patterns;
@@ -77,6 +80,14 @@ public:
     void saveState (juce::XmlElement&) const override;
     void loadState (const juce::XmlElement&) override;
 
+    // Timeline
+    int    numPatterns() const override { return drum::kPatterns; }
+    double patternBeats (int p) const override;
+    int    currentPattern() const override { return selectedPattern.load(); }
+    void   followTimeline (int p) override;
+    void   renderPattern (int p, double fromPpq, double toPpq, double originPpq, const Block&, juce::MidiBuffer&) override;
+    const std::vector<timeline::Param>& getParams() const override;
+
     // Editing (message thread)
     void requestPattern (int index);
     drum::PatternData snapshot (int p) const;
@@ -95,6 +106,6 @@ public:
     static double stepTime (long long k, double stepLen, bool shuffle, float amount);
 
 private:
-    void generate (int patternIndex, double fromPpq, double toPpq, const Block&, juce::MidiBuffer&);
+    void generate (int patternIndex, double fromPpq, double toPpq, double originPpq, const Block&, juce::MidiBuffer&);
 };
 } // namespace sp

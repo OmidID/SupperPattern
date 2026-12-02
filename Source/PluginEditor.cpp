@@ -28,7 +28,7 @@ void SuperPatternEditor::RackContent::paint (juce::Graphics& g)
 
 //==============================================================================
 SuperPatternEditor::SuperPatternEditor (SuperPatternProcessor& p)
-    : AudioProcessorEditor (&p), proc (p)
+    : AudioProcessorEditor (&p), proc (p), timelinePanel (p)
 {
     setLookAndFeel (&lnf);
 
@@ -109,6 +109,17 @@ SuperPatternEditor::SuperPatternEditor (SuperPatternProcessor& p)
     hostBtn.onClick = [this] { proc.hostOutEnabled = hostBtn.getToggleState(); };
     addAndMakeVisible (hostBtn);
 
+    timelineBtn.setTooltip ("Arrange the song: a track per device at the bottom chooses which pattern plays when");
+    timelineBtn.onClick = [this]
+    {
+        const bool on = timelineBtn.getToggleState();
+        if (on)
+            proc.seedEmptyTracks();
+        proc.timelineEnabled = on;
+        setTimelineShown (on);
+    };
+    addAndMakeVisible (timelineBtn);
+
     collapseAllBtn.onClick = [this] { for (auto& c : deviceComps) c->setCollapsed (true); };
     expandAllBtn.onClick   = [this] { for (auto& c : deviceComps) c->setCollapsed (false); };
     settingsBtn.setButtonText (utf8 ("\xe2\x9a\x99  Settings"));
@@ -129,9 +140,27 @@ SuperPatternEditor::SuperPatternEditor (SuperPatternProcessor& p)
     populateOutBox();
     populateSyncBox();
 
-    setResizable (true, true);
-    setResizeLimits (1240, 420, 2600, 2000);
-    setSize (1240, 820);
+    // ---- Timeline -----------------------------------------------------------------
+    timelinePanel.onHeightDragged = [this] (int h)
+    {
+        proc.timelineHeight = timelineHeightFor (h);
+        resized();
+    };
+    addChildComponent (timelinePanel);
+
+    // The standalone window is a native OS window (resized from its edges, with maximise),
+    // see StandaloneApp.cpp. Plugin hosts get the corner grip as well.
+    timelineShown = proc.timelineEnabled.load();
+    timelineBtn.setToggleState (timelineShown, juce::dontSendNotification);
+    timelinePanel.setVisible (timelineShown);
+
+    // The last size is restored. Read it first: setResizeLimits() already resizes the editor.
+    const int wantedWidth = juce::jmax (minWidth, proc.editorWidth);
+    const int wantedHeight = juce::jmax (minHeight, proc.editorHeight);
+    setResizable (true, proc.wrapperType != juce::AudioProcessor::wrapperType_Standalone);
+    setResizeLimits (minWidth, minHeight, 16384, 16384);
+    setSize (wantedWidth, wantedHeight);
+    rememberSize = true;
 
     syncRack();
     refreshToolbar();
@@ -250,6 +279,11 @@ void SuperPatternEditor::saveProjectAs()
 void SuperPatternEditor::showSettingsMenu()
 {
     juce::PopupMenu m;
+    if (SuperPatternProcessor::showAudioSettings != nullptr)
+    {
+        m.addItem (utf8 ("Audio / MIDI device settingsâ¦"), [] { if (SuperPatternProcessor::showAudioSettings) SuperPatternProcessor::showAudioSettings(); });
+        m.addSeparator();
+    }
     m.addSectionHeader ("Note preview");
     m.addItem ("Play note when a Select button is clicked", true, proc.previewOnSelect.load(),
                [this] { proc.previewOnSelect = ! proc.previewOnSelect.load(); });
@@ -266,6 +300,8 @@ void SuperPatternEditor::addDevice (const juce::String& typeId)
             "The rack can hold " + juce::String (SuperPatternProcessor::kMaxDevices) + " devices.");
         return;
     }
+    if (proc.timelineEnabled.load())
+        proc.seedEmptyTracks();
     syncRack();
     // Scroll to the new device at the bottom.
     viewport.setViewPosition (0, juce::jmax (0, content.getHeight() - viewport.getHeight()));
@@ -396,6 +432,13 @@ void SuperPatternEditor::timerCallback()
     if (proc.rackVersion.load() != seenRackVersion)
         syncRack();
     refreshToolbar();
+    if (proc.timelineEnabled.load() != timelineShown)   // e.g. a project was opened
+    {
+        timelineBtn.setToggleState (proc.timelineEnabled.load(), juce::dontSendNotification);
+        setTimelineShown (proc.timelineEnabled.load());
+    }
+    if (timelineShown)
+        timelinePanel.refresh();
     for (auto& c : deviceComps)
         c->refresh (blink);
 }
@@ -447,6 +490,8 @@ void SuperPatternEditor::resized()
     refreshBtn.setBounds (row2.removeFromLeft (30));
     row2.removeFromLeft (12);
     hostBtn.setBounds (row2.removeFromLeft (86));
+    row2.removeFromLeft (8);
+    timelineBtn.setBounds (row2.removeFromLeft (92));
     settingsBtn.setBounds (row2.removeFromRight (100));
     row2.removeFromRight (12);
     expandAllBtn.setBounds (row2.removeFromRight (96));
@@ -455,6 +500,29 @@ void SuperPatternEditor::resized()
     row2.removeFromRight (12);
     statusLbl.setBounds (row2);
 
-    viewport.setBounds (getLocalBounds().withTrimmedTop (toolbarHeight));
+    auto rest = getLocalBounds().withTrimmedTop (toolbarHeight);
+    if (timelineShown)
+        timelinePanel.setBounds (rest.removeFromBottom (timelineHeightFor (proc.timelineHeight)));
+    viewport.setBounds (rest);
     layoutRack();
+
+    if (rememberSize)
+    {
+        proc.editorWidth = getWidth();
+        proc.editorHeight = getHeight();
+    }
+}
+
+int SuperPatternEditor::timelineHeightFor (int wanted) const
+{
+    // Leave the rack at least ~140 px.
+    const int most = juce::jmax (120, getHeight() - toolbarHeight - 140);
+    return juce::jlimit (120, most, wanted);
+}
+
+void SuperPatternEditor::setTimelineShown (bool shown)
+{
+    timelineShown = shown;
+    timelinePanel.setVisible (shown);
+    resized();
 }

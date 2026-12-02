@@ -68,6 +68,39 @@ public:
     std::atomic<bool>   hostDriven  { false };
     void stopAll();
 
+    // Timeline (arrangement): each device's track picks its pattern from the song position.
+    std::atomic<bool>   timelineEnabled { false };
+    std::atomic<bool>   timelineLoop    { true };    // jump from the loop end back to the loop start
+    std::atomic<double> loopStart       { 0.0 };     // beats
+    std::atomic<double> loopEnd         { -1.0 };    // beats, < 0: the end of the song
+    std::atomic<int>    loopCount       { 0 };       // passes of the loop section, 0 = forever
+    std::atomic<bool>   endEnabled      { false };   // silent from the end marker on
+    std::atomic<double> endPosition     { -1.0 };    // beats, < 0: the end of the song
+    std::atomic<double> songPosition    { -1.0 };    // beats, -1 while stopped (for the UI)
+    std::atomic<int>    loopPass        { 0 };       // 1, 2, ... while in the loop section (for the UI)
+    std::atomic<bool>   songEnded       { false };   // past the end marker (for the UI)
+    // The host's loop (cycle) range: hosts don't report the length of the song, only this.
+    std::atomic<bool>   fitToHost       { true };    // fit the loop passes into the host's loop range
+    std::atomic<double> hostLoopEnd     { -1.0 };    // beats, -1: the host reports no loop range
+    // Moving the playhead (message thread -> audio thread)
+    std::atomic<double> cuePosition     { 0.0 };     // song beats: play starts here
+    std::atomic<double> seekRequest     { -1.0 };    // song beats: jump here while playing
+    /** The song settings as the audio thread uses them. */
+    sp::timeline::Song currentSong() const;
+    std::atomic<int>    timeSigNum { 4 }, timeSigDen { 4 };
+    double barBeats() const { return timeSigNum.load() * 4.0 / juce::jmax (1, timeSigDen.load()); }
+    double songLength() const;                       // the longest track, in beats
+    /** Tracks without clips get one clip of the device's current pattern. */
+    void seedEmptyTracks();
+
+    // Editor layout (message thread; stored with the host session and in project files)
+    int   timelineHeight = 240;
+    float timelineZoom   = 14.0f;                    // pixels per beat
+    int   editorWidth = 1240, editorHeight = 820;   // host session only
+
+    /** Standalone app only: opens the audio / MIDI device settings (set by the app). */
+    static std::function<void()> showAudioSettings;
+
     // Note preview (audition a note right away, also while stopped)
     std::atomic<bool> previewOnSelect     { true };
     std::atomic<bool> previewOnNoteChange { true };
@@ -94,6 +127,9 @@ private:
     juce::File projectFile;
 
     void timerCallback() override;   // frees removed devices
+    void renderDevice (sp::Device&, const sp::Block&, bool timeline, const sp::timeline::Song&);
+    bool wasTimeline = false;
+    double songOffset = 0.0;       // song time = transport time + songOffset (play from / jumps)
     void sendNowToOutputs (const juce::MidiMessage&);
 
     // Preview notes for the host's MIDI out (filled on the message thread, read in processBlock)

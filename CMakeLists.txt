@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(SuperPattern VERSION 1.1.1 LANGUAGES C CXX)
+project(SuperPattern VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -71,6 +71,7 @@ juce_add_plugin(SuperPattern
 
 set(SP_ENGINE_SOURCES
     Source/PluginProcessor.cpp
+    Source/Timeline.cpp
     Source/DeviceRegistry.cpp
     Source/DrumSequencer.cpp
     Source/MelodySequencer.cpp)
@@ -81,9 +82,10 @@ set(SP_UI_SOURCES
     Source/UI/DeviceComponent.cpp
     Source/UI/DeviceUIRegistry.cpp
     Source/UI/DrumSequencerUI.cpp
-    Source/UI/MelodySequencerUI.cpp)
+    Source/UI/MelodySequencerUI.cpp
+    Source/UI/TimelinePanel.cpp)
 
-target_sources(SuperPattern PRIVATE ${SP_ENGINE_SOURCES} ${SP_UI_SOURCES} Source/SandboxAccess.cpp)
+target_sources(SuperPattern PRIVATE ${SP_ENGINE_SOURCES} ${SP_UI_SOURCES} Source/SandboxAccess.cpp Source/StandaloneApp.cpp)
 if(APPLE)
     target_sources(SuperPattern PRIVATE Source/SandboxAccess.mm)
 endif()
@@ -92,6 +94,7 @@ target_compile_definitions(SuperPattern PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1   # Source/StandaloneApp.cpp: native window
     SP_VERSION_STRING="${PROJECT_VERSION}")
 
 target_link_libraries(SuperPattern

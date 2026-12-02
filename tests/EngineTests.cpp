@@ -23,6 +23,8 @@ struct FakeHead : juce::AudioPlayHead
 {
     double ppq = 0, bpm = 120;
     bool playing = false, reportPlaying = true;
+    bool looping = false;
+    double loopFrom = 0, loopTo = 0;
 
     juce::Optional<PositionInfo> getPosition() const override
     {
@@ -31,6 +33,9 @@ struct FakeHead : juce::AudioPlayHead
         p.setPpqPosition (ppq);
         p.setIsPlaying (playing && reportPlaying);
         p.setTimeSignature (TimeSignature { 4, 4 });
+        p.setIsLooping (looping);
+        if (looping)
+            p.setLoopPoints (LoopPoints { loopFrom, loopTo });
         return p;
     }
 };
@@ -304,11 +309,14 @@ void testRackAndState()
     b->collapsed = true;
     static_cast<DrumSequencer*> (b)->patterns[3].steps[2][7].level = Soft;
     static_cast<DrumSequencer*> (b)->patterns[3].steps[2][8].tie = true;
+    p.editorWidth = 1500;
+    p.editorHeight = 900;
 
     juce::MemoryBlock mb;
     p.getStateInformation (mb);
     SuperPatternProcessor q;
     q.setStateInformation (mb.getData(), (int) mb.getSize());
+    CHECK (q.editorWidth == 1500 && q.editorHeight == 900);   // the window size comes back
     const auto devices = q.getDevices();
     CHECK (devices.size() == 2);
     if (devices.size() == 2)
@@ -701,6 +709,443 @@ void testMelodyMidiExport()
     CHECK (ons == 8);                                     // 4 hits x 2 bars
     f.deleteFile();
 }
+
+//==============================================================================
+// Timeline
+using timeline::Clip;
+
+/** Note times in beats from `start` (120 BPM at 48 kHz). */
+std::vector<double> beatsOf (const std::vector<long>& samples, long start)
+{
+    std::vector<double> r;
+    for (auto s : samples) r.push_back ((double) (s - start) / 24000.0);
+    return r;
+}
+
+bool sameBeats (const std::vector<double>& got, std::initializer_list<double> want)
+{
+    if (got.size() != want.size()) return false;
+    size_t i = 0;
+    for (double w : want)
+        if (std::abs (got[i++] - w) > 0.03) return false;
+    return true;
+}
+
+/** Pattern p: one hit on step 0 of lane `lane`, `steps` sixteenths long. */
+void onePatternHit (DrumSequencer& d, int p, int lane, int steps)
+{
+    d.patterns[(size_t) p].length = steps;
+    d.patterns[(size_t) p].steps[(size_t) lane][0].level = Hard;
+}
+
+void testTimelineArrangement()
+{
+    Rig r;
+    auto& d = r.addDrum();
+    onePatternHit (d, 0, 0, 16);   // A1: 4 beats, kick
+    onePatternHit (d, 1, 1, 8);    // A2: 2 beats, snare
+    d.track.setClips ({ Clip (0, 2), Clip (1, 1) });
+    r.proc.timelineEnabled = true;
+    CHECK_NEAR (r.proc.songLength(), 10.0, 1.0e-9);
+
+    r.head.playing = true;
+    long t0 = r.t;
+    auto ev = r.run (9.9);                                // 19.8 beats: the 10-beat song twice
+    CHECK (sameBeats (beatsOf (noteOns (ev, 36), t0), { 0, 4, 10, 14 }));
+    CHECK (sameBeats (beatsOf (noteOns (ev, 38), t0), { 8, 18 }));
+
+    // A pattern gets shorter: its clips and everything after them move.
+    r.head.playing = false;
+    r.run (0.05);
+    d.patterns[0].length = 8;                             // A1 is now 2 beats
+    CHECK_NEAR (r.proc.songLength(), 6.0, 1.0e-9);
+    r.head.ppq = 0.0;
+    r.head.playing = true;
+    t0 = r.t;
+    ev = r.run (2.9);                                     // 5.8 beats
+    CHECK (sameBeats (beatsOf (noteOns (ev, 36), t0), { 0, 2 }));
+    CHECK (sameBeats (beatsOf (noteOns (ev, 38), t0), { 4 }));
+
+    // Timeline off: the device plays its own selected pattern again.
+    r.head.playing = false;
+    r.run (0.05);
+    r.proc.timelineEnabled = false;
+    d.selectedPattern = 1;
+    r.head.ppq = 0.0;
+    r.head.playing = true;
+    t0 = r.t;
+    ev = r.run (2.9);
+    CHECK (noteOns (ev, 36).empty());
+    CHECK (sameBeats (beatsOf (noteOns (ev, 38), t0), { 0, 2, 4 }));
+}
+
+void testTimelineShortTracksRestsAndLoop()
+{
+    Rig r;
+    auto& a = r.addDrum();
+    auto& b = r.addDrum();
+    b.channel = 2;
+    onePatternHit (a, 0, 0, 16);                           // 4 beats
+    onePatternHit (b, 0, 0, 16);
+    a.track.setClips ({ Clip (0, 3) });                    // 12 beats: the song length
+    b.track.setClips ({ Clip (timeline::kRest, 1), Clip (0, 1) });   // a bar of rest, then A1
+    r.proc.timelineEnabled = true;
+    CHECK_NEAR (r.proc.songLength(), 12.0, 1.0e-9);
+
+    r.head.playing = true;
+    long t0 = r.t;
+    auto ev = r.run (11.9);                                // 23.8 beats
+    CHECK (sameBeats (beatsOf (noteOns (ev, 36, 10), t0), { 0, 4, 8, 12, 16, 20 }));
+    // b: rest, A1, then A1 keeps going until the song starts again.
+    CHECK (sameBeats (beatsOf (noteOns (ev, 36, 2), t0), { 4, 8, 16, 20 }));
+
+    // Without loop the song does not start again: every track holds its last clip.
+    r.head.playing = false;
+    r.run (0.05);
+    r.proc.timelineLoop = false;
+    r.head.ppq = 0.0;
+    r.head.playing = true;
+    t0 = r.t;
+    ev = r.run (8.4);                                      // 16.8 beats
+    CHECK (sameBeats (beatsOf (noteOns (ev, 36, 2), t0), { 4, 8, 12, 16 }));
+}
+
+void testTimelineClipValues()
+{
+    Rig r;
+    auto& d = r.addDrum();
+    onePatternHit (d, 0, 0, 16);
+    d.velHard = 100;
+    Clip loud (0, 1), quiet (0, 1);
+    loud.values[DrumSequencer::pVolume] = 110.0f;
+    quiet.values[DrumSequencer::pVolume] = 40.0f;
+    quiet.values[DrumSequencer::pVelocity] = 0.5f;
+    d.track.setClips ({ loud, quiet, Clip (0, 1) });
+    r.proc.timelineEnabled = true;
+
+    r.head.playing = true;
+    const auto ev = r.run (5.9);                           // 11.8 beats: three clips
+    std::vector<int> vels, volumes;
+    for (auto& e : ev)
+    {
+        if (e.msg.isNoteOn()) vels.push_back (e.msg.getVelocity());
+        if (e.msg.isController() && e.msg.getControllerNumber() == 7) volumes.push_back (e.msg.getControllerValue());
+    }
+    CHECK (vels == std::vector<int> ({ 100, 50, 100 }));  // the third clip sets nothing: own value
+    CHECK (volumes == std::vector<int> ({ 110, 40 }));    // sent when it changes, not again for clip 3
+
+    // Timeline off: the device's own values apply.
+    r.proc.timelineEnabled = false;
+    r.run (0.05);
+    CHECK_NEAR (d.automated (DrumSequencer::pVelocity, 1.0f), 1.0, 1.0e-6);
+}
+
+void testTimelineMelodyStartsAtClip()
+{
+    // A clip starts its pattern from the first step, wherever it is on the timeline.
+    auto firstPitches = [] (bool arranged)
+    {
+        Rig r;
+        auto& m = r.addMelody();
+        m.patterns[0].bars = 1;
+        m.patterns[1].bars = 1;
+        m.patterns[1].rotate = 3;                          // different rhythm for the first clip
+        if (arranged)
+        {
+            m.track.setClips ({ Clip (1, 1), Clip (0, 2) });
+            r.proc.timelineEnabled = true;
+        }
+        r.head.playing = true;
+        auto ev = r.run (arranged ? 5.9 : 3.9);
+        std::vector<std::pair<double, int>> notes;
+        for (auto& e : ev)
+            if (e.msg.isNoteOn())
+            {
+                const double beat = (double) e.sample / 24000.0 - (arranged ? 4.0 : 0.0);
+                if (beat > -0.01) notes.push_back ({ beat, e.msg.getNoteNumber() });
+            }
+        return notes;
+    };
+    const auto plain = firstPitches (false), arranged = firstPitches (true);
+    CHECK (! plain.empty() && plain.size() == arranged.size());
+    for (size_t i = 0; i < juce::jmin (plain.size(), arranged.size()); ++i)
+    {
+        CHECK_NEAR (plain[i].first, arranged[i].first, 0.03);
+        CHECK (plain[i].second == arranged[i].second);
+    }
+}
+
+void testSongPlace()
+{
+    timeline::Song song;
+    song.lengthBeats = 16.0;
+    song.loopStart = 4.0;
+    song.loopEnd = 12.0;
+
+    auto at = [&] (double t) { return song.place (t); };
+    CHECK_NEAR (song.timeOf (5.0, 3), 21.0, 1e-9);          // the inverse of place()
+    CHECK_NEAR (song.timeOf (2.0, 3), 2.0, 1e-9);
+    CHECK_NEAR (song.timeOf (13.0), 13.0, 1e-9);             // after a loop forever: wraps into it
+    CHECK (song.passesWithin (32.0) == 3);                   // 4 intro + 3 x 8 + 4 after the loop
+    CHECK (song.passesWithin (10.0) == 1);
+    CHECK_NEAR (at (2.0).pos, 2.0, 1e-9);   CHECK (at (2.0).pass == 0);
+    CHECK_NEAR (at (5.0).pos, 5.0, 1e-9);   CHECK (at (5.0).pass == 1);
+    CHECK_NEAR (at (5.0).linearFor, 7.0, 1e-9);
+    CHECK_NEAR (at (12.0).pos, 4.0, 1e-9);  CHECK (at (12.0).pass == 2);
+    CHECK_NEAR (at (21.0).pos, 5.0, 1e-9);  CHECK (at (21.0).pass == 3);
+
+    song.loopCount = 2;                      // the loop section plays twice, then the song goes on
+    CHECK_NEAR (at (19.0).pos, 11.0, 1e-9); CHECK (at (19.0).pass == 2);
+    CHECK_NEAR (at (20.0).pos, 12.0, 1e-9); CHECK (at (20.0).pass == 0);
+    CHECK_NEAR (at (30.0).pos, 22.0, 1e-9);
+    CHECK_NEAR (song.timeOf (11.0, 2), 19.0, 1e-9);
+    CHECK_NEAR (song.timeOf (11.0, 5), 19.0, 1e-9);          // there are only 2 passes
+    CHECK_NEAR (song.timeOf (22.0), 30.0, 1e-9);
+
+    song.endOn = true;                       // end marker at the song end (16)
+    CHECK (! at (23.0).ended);
+    CHECK_NEAR (at (23.0).linearFor, 1.0, 1e-9);
+    CHECK (at (24.0).ended);
+
+    song.loop = false;
+    song.end = 6.0;
+    CHECK (! at (5.9).ended);
+    CHECK (at (6.0).ended);
+}
+
+/** A1..A4: one bar each, a hit on lane p (notes 36, 38, 42, 46) on the first step. */
+DrumSequencer& fourBars (Rig& r)
+{
+    auto& d = r.addDrum();
+    for (int p = 0; p < 4; ++p)
+        onePatternHit (d, p, p, 16);
+    d.track.setClips ({ Clip (0, 1), Clip (1, 1), Clip (2, 1), Clip (3, 1) });
+    r.proc.timelineEnabled = true;
+    return d;
+}
+
+void testTimelineLoopSection()
+{
+    {
+        Rig r;
+        fourBars (r);
+        r.proc.loopStart = 4.0;                            // loop bars 2-3 forever
+        r.proc.loopEnd = 12.0;
+        r.head.playing = true;
+        const long t0 = r.t;
+        const auto ev = r.run (11.9);                      // 23.8 beats
+        CHECK (sameBeats (beatsOf (noteOns (ev, 36), t0), { 0 }));
+        CHECK (sameBeats (beatsOf (noteOns (ev, 38), t0), { 4, 12, 20 }));
+        CHECK (sameBeats (beatsOf (noteOns (ev, 42), t0), { 8, 16 }));
+        CHECK (noteOns (ev, 46).empty());
+        CHECK (r.proc.loopPass.load() == 3);
+    }
+    {
+        Rig r;
+        fourBars (r);
+        r.proc.loopStart = 4.0;                            // loop bars 2-3 twice, then go on
+        r.proc.loopEnd = 12.0;
+        r.proc.loopCount = 2;
+        r.head.playing = true;
+        const long t0 = r.t;
+        const auto ev = r.run (13.9);                      // 27.8 beats
+        CHECK (sameBeats (beatsOf (noteOns (ev, 36), t0), { 0 }));
+        CHECK (sameBeats (beatsOf (noteOns (ev, 38), t0), { 4, 12 }));
+        CHECK (sameBeats (beatsOf (noteOns (ev, 42), t0), { 8, 16 }));
+        CHECK (sameBeats (beatsOf (noteOns (ev, 46), t0), { 20, 24 }));   // A4, then held after the song
+    }
+    {
+        Rig r;
+        fourBars (r);
+        r.proc.loopStart = 4.0;                            // ... and an end marker at the song end
+        r.proc.loopEnd = 12.0;
+        r.proc.loopCount = 2;
+        r.proc.endEnabled = true;
+        r.head.playing = true;
+        const long t0 = r.t;
+        const auto ev = r.run (15.9);                      // 31.8 beats
+        CHECK (sameBeats (beatsOf (noteOns (ev, 46), t0), { 20 }));      // silent from beat 24 on
+        CHECK (r.proc.songEnded.load());
+    }
+    {
+        Rig r;
+        fourBars (r);
+        r.proc.timelineLoop = false;                       // no loop, end after bar 2
+        r.proc.endEnabled = true;
+        r.proc.endPosition = 8.0;
+        r.head.playing = true;
+        const long t0 = r.t;
+        const auto ev = r.run (7.9);                       // 15.8 beats
+        CHECK (sameBeats (beatsOf (noteOns (ev), t0), { 0, 4 }));
+    }
+}
+
+void testTimelineTransport()
+{
+    {
+        Rig r;                                             // Play all (no sync): stops at the end marker
+        fourBars (r);
+        r.proc.timelineLoop = false;
+        r.proc.endEnabled = true;
+        r.proc.endPosition = 8.0;
+        r.proc.playAll = true;
+        const long t0 = r.t;
+        const auto ev = r.run (4.5);                       // 9 beats
+        CHECK (sameBeats (beatsOf (noteOns (ev), t0), { 0, 4 }));
+        CHECK (! r.proc.playAll.load());
+        CHECK (! r.proc.transportPlaying.load());
+    }
+    {
+        Rig r;                                             // synced: silent at the end, the host still plays
+        auto& d = fourBars (r);
+        auto clips = d.track.getClips();
+        clips[0].values[timeline::kVolume] = 50.0f;
+        clips[0].values[DrumSequencer::pGate] = 0.25f;
+        d.track.setClips (clips);
+        r.proc.timelineLoop = false;
+        r.proc.endEnabled = true;
+        r.proc.endPosition = 8.0;
+        r.head.playing = true;
+        auto ev = r.run (5.0);                             // 10 beats
+        CHECK (r.proc.transportPlaying.load());
+        CHECK (r.proc.songEnded.load());
+        int vol = -1;
+        for (auto& e : ev)
+            if (e.msg.isController() && e.msg.getControllerNumber() == 7) vol = e.msg.getControllerValue();
+        CHECK (vol == 50);
+
+        r.head.playing = false;                            // stop: everything back to normal
+        ev = r.run (0.1);
+        vol = -1;
+        for (auto& e : ev)
+            if (e.msg.isController() && e.msg.getControllerNumber() == 7) vol = e.msg.getControllerValue();
+        CHECK (vol == 100);
+        CHECK (! r.proc.songEnded.load());
+        CHECK_NEAR (d.automated (DrumSequencer::pGate, 0.8f), 0.8f, 1e-6);
+    }
+    {
+        Rig r;                                             // the host loops bars 1-8: fit the loop into it
+        fourBars (r);
+        r.proc.loopStart = 4.0;
+        r.proc.loopEnd = 12.0;
+        r.head.looping = true;
+        r.head.loopTo = 32.0;
+        r.run (0.05);
+        CHECK_NEAR (r.proc.hostLoopEnd.load(), 32.0, 1e-9);
+        CHECK (r.proc.currentSong().loopCount == 3);
+        r.proc.loopCount = 2;                              // REPEAT stays the maximum
+        CHECK (r.proc.currentSong().loopCount == 2);
+        r.proc.loopCount = 0;
+        r.proc.fitToHost = false;                          // the user says no
+        CHECK (r.proc.currentSong().loopCount == 0);
+        r.proc.fitToHost = true;
+        r.head.looping = false;                            // the host gives no range: as set
+        r.run (0.05);
+        CHECK (r.proc.hostLoopEnd.load() < 0.0);
+        CHECK (r.proc.currentSong().loopCount == 0);
+    }
+    {
+        Rig r;                                             // play from bar 3
+        fourBars (r);
+        r.proc.cuePosition = 8.0;
+        r.head.playing = true;
+        const long t0 = r.t;
+        const auto ev = r.run (5.9);                       // 11.8 beats
+        CHECK (sameBeats (beatsOf (noteOns (ev, 42), t0), { 0 }));
+        CHECK (sameBeats (beatsOf (noteOns (ev, 46), t0), { 4 }));
+        CHECK (sameBeats (beatsOf (noteOns (ev, 36), t0), { 8 }));
+        CHECK (noteOns (ev, 38).empty());
+    }
+    {
+        Rig r;                                             // jump to bar 3 while playing (keeps the beat in the bar)
+        fourBars (r);
+        r.head.playing = true;
+        const long t0 = r.t;
+        auto ev = r.run (1.0);                             // 2 beats into A1
+        r.proc.seekRequest = 8.0;
+        const auto more = r.run (2.9);
+        ev.insert (ev.end(), more.begin(), more.end());
+        CHECK (sameBeats (beatsOf (noteOns (ev, 36), t0), { 0 }));
+        CHECK (noteOns (ev, 38).empty());
+        CHECK (noteOns (ev, 42).empty());                  // bar 3 was entered at its 3rd beat
+        CHECK (sameBeats (beatsOf (noteOns (ev, 46), t0), { 4 }));
+        CHECK_NEAR (r.proc.cuePosition.load(), 0.0, 1e-9); // the engine doesn't move the cue (the UI does)
+    }
+}
+
+void testTimelineSoloRun()
+{
+    Rig r;                                                 // RUN while stopped ignores the track
+    auto& d = fourBars (r);
+    auto clips = d.track.getClips();
+    clips[0].values[DrumSequencer::pGate] = 0.25f;
+    d.track.setClips (clips);
+    d.selectedPattern = 2;                                 // A3: note 42
+    d.running = true;
+    const long t0 = r.t;
+    const auto ev = r.run (4.9);                           // 9.8 beats
+    CHECK (sameBeats (beatsOf (noteOns (ev, 42), t0), { 0, 4, 8 }));
+    CHECK (noteOns (ev, 36).empty());
+    CHECK (d.selectedPattern.load() == 2);                 // not switched to the track's A1
+    CHECK_NEAR (d.automated (DrumSequencer::pGate, 0.8f), 0.8f, 1e-6);
+}
+
+void testTimelineState()
+{
+    SuperPatternProcessor p;
+    auto* d = static_cast<DrumSequencer*> (p.addDevice (DrumSequencer::typeID));
+    auto* m = static_cast<MelodySequencer*> (p.addDevice (MelodySequencer::typeID));
+    p.addDevice (DrumSequencer::typeID);                   // empty track: gets seeded
+    d->selectedPattern = 5;
+    Clip c (9, 4);
+    c.values[DrumSequencer::pGate] = 0.25f;
+    d->track.setClips ({ c, Clip (timeline::kRest, 2) });
+    d->track.shownLanes = { DrumSequencer::pGate, DrumSequencer::pMute };
+    Clip low (2, 1);
+    low.values[MelodySequencer::pOctave] = -1.0f;          // a negative value is still a value
+    m->track.setClips ({ low });
+    p.timelineEnabled = true;
+    p.timelineLoop = false;
+    p.timelineHeight = 333;
+    p.loopStart = 8.0;
+    p.loopEnd = 24.0;
+    p.loopCount = 3;
+    p.endEnabled = true;
+    p.endPosition = 40.0;
+    p.fitToHost = false;
+    p.seedEmptyTracks();
+    CHECK (p.getDevices()[2]->track.size() == 1);
+    CHECK (d->track.size() == 2);                          // not touched by the seeding
+
+    const auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("sp-timeline.superpattern");
+    CHECK (p.saveProject (file));
+    SuperPatternProcessor q;
+    CHECK (q.loadProject (file));
+    CHECK (q.timelineEnabled.load() && ! q.timelineLoop.load() && q.timelineHeight == 333);
+    CHECK (q.loopStart.load() == 8.0 && q.loopEnd.load() == 24.0 && q.loopCount.load() == 3);
+    CHECK (q.endEnabled.load() && q.endPosition.load() == 40.0 && ! q.fitToHost.load());
+    const auto devices = q.getDevices();
+    CHECK (devices.size() == 3);
+    if (devices.size() == 3)
+    {
+        const auto clips = devices[0]->track.getClips();
+        CHECK (clips.size() == 2);
+        if (clips.size() == 2)
+        {
+            CHECK (clips[0].pattern == 9 && clips[0].repeats == 4);
+            CHECK_NEAR (clips[0].values[DrumSequencer::pGate], 0.25, 1.0e-6);
+            CHECK (! timeline::isSet (clips[0].values[DrumSequencer::pVelocity]));
+            CHECK (clips[1].pattern == timeline::kRest && clips[1].repeats == 2);
+        }
+        CHECK (devices[0]->track.shownLanes == std::vector<int> ({ DrumSequencer::pGate, DrumSequencer::pMute }));
+        const auto mc = devices[1]->track.getClips();
+        CHECK (mc.size() == 1 && mc[0].pattern == 2);
+        if (mc.size() == 1)
+            CHECK_NEAR (mc[0].values[MelodySequencer::pOctave], -1.0, 1.0e-6);
+        CHECK (devices[2]->track.size() == 1);
+    }
+    file.deleteFile();
+}
 } // namespace
 
 int main()
@@ -735,6 +1180,15 @@ int main()
     testMelodyChordNames();
     testMelodyState();
     testMelodyMidiExport();
+    testTimelineArrangement();
+    testTimelineShortTracksRestsAndLoop();
+    testTimelineClipValues();
+    testTimelineMelodyStartsAtClip();
+    testSongPlace();
+    testTimelineLoopSection();
+    testTimelineTransport();
+    testTimelineSoloRun();
+    testTimelineState();
 
     if (failures == 0)
         std::cout << "All SuperPattern engine tests passed.\n";

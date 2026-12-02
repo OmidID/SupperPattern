@@ -7,8 +7,10 @@ This guide covers every control in SuperPattern. For installation and MIDI routi
 - [Devices in the rack](#devices-in-the-rack)
 - [Drum Pattern Sequencer](#drum-pattern-sequencer)
 - [Melody Pattern Sequencer](#melody-pattern-sequencer)
+- [Timeline (song mode)](#timeline-song-mode)
 - [Projects and saving](#projects-and-saving)
 - [Settings](#settings)
+- [The window](#the-window)
 - [Mouse & keyboard reference](#mouse--keyboard-reference)
 - [FAQ](#faq)
 
@@ -48,9 +50,10 @@ This guide covers every control in SuperPattern. For installation and MIDI routi
 | **SYNC IN** | MIDI input that SuperPattern listens to for clock: Start, Stop, Continue, Song Position Pointer and 24-PPQN clock. Notes on this port are ignored. |
 | **↻** | Re-reads the list of MIDI ports, for example after you plug in a device or create a loopMIDI port. |
 | **To host** | Also send notes to the plugin's own MIDI output, for hosts that can route it (Ableton Live, Bitwig, Reaper…). **Keep it off in MPC Beats**, where it reaches only the selected track. |
+| **Timeline** | Turns on song mode and shows the [timeline](#timeline-song-mode) at the bottom of the window. Off: every device plays its selected pattern, as before. |
 | Status | What drives playback (`▶ MIDI clock`, `▶ host`, `▶ internal` or `■ stopped`), the current BPM, and how many devices are playing. |
 | **Collapse all / Expand all** | Fold or unfold every device. |
-| **⚙ Settings** | Preview options. See [Settings](#settings). |
+| **⚙ Settings** | Preview options (and the audio / MIDI device settings in the standalone app). See [Settings](#settings). |
 
 ### How playback is chosen
 
@@ -289,18 +292,117 @@ The large area below the harmony is the melody: **time from left to right, pitch
 
 ---
 
+## Timeline (song mode)
+
+![Timeline](images/timeline.png)
+
+The timeline arranges your patterns into a song. Tick **Timeline** in the toolbar. A panel opens at the bottom of the window with one **track** per device. While the transport plays, each track picks the pattern its device plays, so you no longer switch patterns by hand.
+
+### Tracks and clips
+
+- A track is a row of **clips** played one after another, with no gaps. A clip is a pattern number (**A1**–**D8**) and how many times it **repeats** (`A2 ×4`). Thin marks inside a clip show each repeat.
+- **A clip is as long as its pattern.** A 16-step 1/16 drum pattern is one bar, and a 4-bar melody is four bars. When you change a pattern's length later, every clip that uses it resizes and everything after it moves.
+- A **Rest** clip is one bar of silence per repeat. Use it to start a part later.
+- When you turn the timeline on, every empty track gets one clip with the device's current pattern, so nothing changes until you edit. An empty track (after **Clear track**) plays the device's selected pattern as usual.
+- The **song** is as long as the longest track (thin line in the ruler). A shorter track keeps playing its last clip until the song ends.
+- The playing clip has a white outline, and the device panel follows it. While the timeline plays, the timeline decides the pattern; the pattern buttons on a device select a pattern for editing when the transport is stopped.
+
+The song position comes from the transport: MIDI clock (with Song Position Pointer), the host, or **PLAY ALL**. Play starts at bar 1, or where you put the playhead. A device started with **RUN** while the transport is stopped ignores its track: it plays its selected pattern with its own settings, so you can build a new pattern without playing the song.
+
+### Loop and end
+
+The top strip of the ruler holds the **loop** (a teal band with a handle at each end) and the **end** (a red **END** flag).
+
+The song plays from bar 1. With **LOOP** on, when it reaches the loop end it jumps back to the loop start, not to bar 1. **REPEAT** sets how many times the loop section plays: **∞** (forever, the default) or a number. With **×3** the section plays three times, then the song goes on past the loop end.
+
+With **END** on, the song ends at the END flag:
+
+- With **PLAY ALL** (not following MIDI clock or the host), the transport stops there.
+- Following MIDI clock or the host, the host decides when to stop, so every device stays silent from the flag until it does.
+
+With END off, every track keeps playing its last clip after the song.
+
+When the transport stops, everything goes back to normal: the devices use their own settings again, and if a Volume lane changed the MIDI volume, CC 7 goes back to 100 (the MIDI default).
+
+**HOST** (next to REPEAT) fits the loop into the host. When the host plays a loop (cycle) range, the loop section plays as many times as fit before the host loops back: the button then shows the number of passes (**HOST ×6**) and the host's loop end appears as an orange dashed line. REPEAT stays the maximum. Hosts don't report how long the song is, only their loop range, and MIDI clock (MPC) reports neither, so without a host loop range the button is faint and the song plays as set. Turn HOST off to ignore the host.
+
+| Where | Gesture | Action |
+|---|---|---|
+| Loop start / end handle | Drag | Move it. Snaps to bars; hold **Shift** for beats |
+| Loop band | Drag | Move the whole loop |
+| END flag | Drag | Move the end |
+| Loop start handle | Double-click | Back to bar 1 |
+| Loop end handle / END flag | Double-click | Back to the end of the song (it then follows the song length) |
+| Ruler (bar numbers) | Click / drag | Move the playhead (see *Moving the playhead*) |
+| Ruler | Double-click | Playhead back to bar 1 |
+| Ruler | Right-click | Play from here, Play from the start, Loop on / off, Play the loop (∞, 2–16 times), Loop start / end here, Loop the whole song, End marker on / off, End here |
+| REPEAT | Click − / +, or double-click and type | Number of passes (0 = ∞) |
+| HOST | Click | Fit the loop passes into the host's loop range (on by default) |
+
+By default the loop covers the whole song and plays forever. The panel shows the current pass (`loop 2 / 3`) and `ended` after the end.
+
+### Moving the playhead
+
+Click or drag in the ruler (the bar numbers) to move the playhead. It snaps to bars; hold **Shift** for beats.
+
+- **Stopped:** play starts there the next time, whatever starts the transport (PLAY ALL, MIDI clock or the host). A hollow triangle marks the spot, and the panel shows `from bar 9.1`. It stays there for the next plays too, until you move it again.
+- **Playing:** the song jumps there when you let go. The position within the bar is kept, so the devices stay in time with MPC or the host.
+- **Double-click** the ruler, or right-click › **Play from the start**, to go back to bar 1.
+
+With a loop that plays forever, the part after the loop end can't be reached: a jump there lands in the loop.
+
+### Editing clips
+
+| Where | Gesture | Action |
+|---|---|---|
+| Dashed **+ A2** slot after a track | Click | Add the device's current pattern at the end |
+| Empty area of a track | Double-click | Same as above |
+| Clip | Click | Select it (and show its pattern in the device when stopped) |
+| Clip | Drag left / right | Move it to another place in the track |
+| Right edge of a clip | Drag | Change the number of repeats |
+| Clip | Double-click | Choose its pattern (or Rest) |
+| Clip | Right-click | Change pattern, Repeats, Duplicate, Insert the current pattern before / after, Clear values, Delete |
+| Selected clip | Delete / Backspace | Delete it |
+| Selected clip | Cmd/Ctrl + D | Duplicate it |
+| Selected clip | ← / → | Select the previous / next clip |
+| Track name | Right-click | Add the current pattern, Clear track, Value lanes |
+
+### Value lanes
+
+Click **+** next to a track name to open a **value lane** under it. A lane gives every clip its own value for one setting. While the clip plays, that value replaces the device's own setting. A clip showing **—** leaves the device's setting as it is.
+
+| Device | Lanes |
+|---|---|
+| Every device | **Volume (CC 7)**: sends MIDI volume on the device's channel when the clip starts (only when it changes) |
+| Drum Pattern Sequencer | Gate, Velocity (scales Soft / Medium / Hard, 0–200 %), Shuffle, Flam time, Mute |
+| Melody Pattern Sequencer | Gate, Velocity, Accent, Swing, Glide, Key, Octave, Mute |
+
+- **Drag up / down** in a clip to set its value. Mute switches on / off with a click.
+- **Double-click** a value, or right-click → **Use the device's own value here**, to clear it.
+- Right-click a lane for **Same value in every clip**, **Clear the whole lane** and **Hide lane**. **✕** also hides the lane. Its values are kept and still apply while it is hidden.
+
+### Navigating
+
+- **Mouse wheel** scrolls up and down, **Shift + wheel** (or a sideways swipe) scrolls left and right, and **Cmd/Ctrl + wheel** zooms. You can also use **−**, **+** and **FIT** (the whole song).
+- **FOLLOW** keeps the playhead in view while playing.
+- **Drag the grip** on the top edge of the panel to make it taller or shorter.
+
+The timeline, its tracks, the loop, REPEAT, the end, the panel height and the zoom are saved with the project and with the host session.
+
+---
+
 ## Projects and saving
 
 There are two ways your work is kept:
 
 1. **Inside the host project (plugin).** When SuperPattern runs as a plugin, the host saves the complete rack (devices, patterns, routing) with its own song. Reopening the song restores it, and no files are needed.
 2. **`.superpattern` project files.** These work in the standalone app and in plugins:
-   - **PROJECT ▾ → Save / Save as…** writes the rack, patterns, BPM, SYNC state and preview settings. MIDI port choices are not saved in project files, because they belong to each computer.
+   - **PROJECT ▾ → Save / Save as…** writes the rack, patterns, timeline, BPM, SYNC state and preview settings. MIDI port choices are not saved in project files, because they belong to each computer.
    - **Open…** or a **recent project** replaces the rack with the file's contents.
    - **New project** empties the rack, after asking.
    - The **recent list** keeps the last **20** projects, newest first, and is shared by all SuperPattern windows. A missing file is removed from the list when you click it.
 
-The standalone app also remembers its last state when you quit and restores it on the next launch.
+The standalone app also remembers its last state when you quit and restores it on the next launch. The window size is remembered too, in the standalone app and in plugin hosts.
 
 > **Tip (standalone + MPC):** name the `.superpattern` file after your MPC song and keep it in the song's folder. Then the recent list shows which one belongs where.
 
@@ -317,6 +419,14 @@ The standalone app also remembers its last state when you quit and restores it o
 
 Previews last about 300 ms, go to the device's channel, and work even while stopped. Both options are saved with the project.
 
+In the **standalone app**, the menu also has **Audio / MIDI device settings…** (the audio device drives SuperPattern's timing).
+
+## The window
+
+- **Standalone app:** a normal window of your operating system. Resize it from any edge or corner, and use the title bar buttons to maximise it (on macOS the green button goes full screen, and Option-click on it zooms).
+- **Plugin:** drag the grip in the bottom-right corner. Hosts that resize plugin windows from their edges (for example Logic) also work.
+- The smallest size is 1240 × 420. The rack scrolls when it does not fit.
+
 ---
 
 ## Mouse & keyboard reference
@@ -331,6 +441,7 @@ Previews last about 300 ms, go to the device's channel, and work even while stop
 | Device name | Double-click | Rename |
 | Device header | Double-click | Collapse / expand |
 | BPM / Note fields | Double-click | Type a value |
+| Timeline | See [Editing clips](#editing-clips) | Add, move, repeat and change clips |
 
 ---
 
